@@ -142,9 +142,9 @@ TEST_CASE("generated move scores match calculate_score", "[move_gen]") {
   });
   REQUIRE(it != moves.end());
 
-  // After CAT is placed the center DWS is consumed.
-  // Only S (new tile) at DEFAULT square (7,10) contributes: score = 1.
-  CHECK(it->score == 1);
+  // After CAT is placed the center DWS is consumed. C(3)+A(1)+T(1) count face
+  // value; S (new tile) at DEFAULT square (7,10) adds 1: score = 6.
+  CHECK(it->score == 6);
 
   // Also verify score matches calculate_score directly
   std::vector<Letter> cats_word = {Letter::C, Letter::A, Letter::T, Letter::S};

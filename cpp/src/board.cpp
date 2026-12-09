@@ -127,110 +127,86 @@ int Board::place_word(const Move& move) { return place_word(move.letters, move.s
 // ─── calculate_score
 // ─────────────────────────────────────────────────────────
 
+// Scoring rules (standard Scrabble):
+//   * Every tile in the main word counts at face value. Premium squares apply
+//     only to tiles newly placed this turn; tiles already on the board count
+//     their face value with no premium.
+//   * Each newly placed tile that touches tiles along the cross axis forms
+//     exactly one cross-word: the full contiguous run through that square
+//     (tiles above/left + new tile + tiles below/right). The new square's
+//     letter and word premiums apply to that cross-word.
+//   * The 50-point bingo bonus is awarded when all 7 rack tiles are placed in
+//     one move, regardless of the main word's length.
 int Board::calculate_score(const std::vector<Letter>& word, int sp_row, int sp_col,
                            bool vertical) const {
   int len = static_cast<int>(word.size());
-  int word_score = 0;
-  int additional_words_score = 0;
-  int word_multiplier = 1;
+  int main_score = 0;
+  int main_multiplier = 1;
+  int cross_words_score = 0;
+  int tiles_placed = 0;
 
   int row_step = vertical ? 1 : 0;
   int col_step = vertical ? 0 : 1;
-  // cross directions: negative (above/left) and positive (below/right)
-  int cdr1 = vertical ? 0 : -1, cdc1 = vertical ? -1 : 0;
-  int cdr2 = vertical ? 0 : 1, cdc2 = vertical ? 1 : 0;
+  // Cross axis is perpendicular to the main word.
+  int cross_dr = vertical ? 0 : 1;
+  int cross_dc = vertical ? 1 : 0;
 
   for (int i = 0; i < len; i++) {
     int r = sp_row + i * row_step;
     int c = sp_col + i * col_step;
 
-    if (board[r][c] != Letter::BLANK) continue;  // pre-existing tile, no bonus
+    if (board[r][c] != Letter::BLANK) {
+      // Pre-existing tile: face value, no premium.
+      main_score += get_letter_score(board[r][c]);
+      continue;
+    }
 
-    // Main word: apply letter/word bonus for this new tile
+    tiles_placed++;
+
+    int letter_mult = 1;
+    int word_mult = 1;
     switch (square_types[r][c]) {
       case SquareType::DOUBLE_LETTER:
-        word_score += get_letter_score(word[i]) * 2;
+        letter_mult = 2;
         break;
       case SquareType::TRIPLE_LETTER:
-        word_score += get_letter_score(word[i]) * 3;
+        letter_mult = 3;
         break;
       case SquareType::DOUBLE_WORD:
-        word_score += get_letter_score(word[i]);
-        word_multiplier *= 2;
+        word_mult = 2;
         break;
       case SquareType::TRIPLE_WORD:
-        word_score += get_letter_score(word[i]);
-        word_multiplier *= 3;
+        word_mult = 3;
         break;
       case SquareType::DEFAULT:
-        word_score += get_letter_score(word[i]);
         break;
       default:
         throw std::runtime_error("square type unrecognized");
     }
 
-    // Cross word in negative direction (above / left)
-    if (in_bounds(r + cdr1, c + cdc1) && board[r + cdr1][c + cdc1] != Letter::BLANK) {
-      int aws = 0;
-      for (int y = r + cdr1, x = c + cdc1; in_bounds(y, x) && board[y][x] != Letter::BLANK;
-           y += cdr1, x += cdc1)
-        aws += get_letter_score(board[y][x]);
-      switch (square_types[r][c]) {
-        case SquareType::DOUBLE_LETTER:
-          aws += get_letter_score(word[i]) * 2;
-          break;
-        case SquareType::TRIPLE_LETTER:
-          aws += get_letter_score(word[i]) * 3;
-          break;
-        case SquareType::DOUBLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 2;
-          break;
-        case SquareType::TRIPLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 3;
-          break;
-        case SquareType::DEFAULT:
-          aws += get_letter_score(word[i]);
-          break;
-        default:
-          throw std::runtime_error("square type unrecognized");
-      }
-      additional_words_score += aws;
-    }
+    int new_tile_score = get_letter_score(word[i]) * letter_mult;
+    main_score += new_tile_score;
+    main_multiplier *= word_mult;
 
-    // Cross word in positive direction (below / right)
-    if (in_bounds(r + cdr2, c + cdc2) && board[r + cdr2][c + cdc2] != Letter::BLANK) {
-      int aws = 0;
-      for (int y = r + cdr2, x = c + cdc2; in_bounds(y, x) && board[y][x] != Letter::BLANK;
-           y += cdr2, x += cdc2)
-        aws += get_letter_score(board[y][x]);
-      switch (square_types[r][c]) {
-        case SquareType::DOUBLE_LETTER:
-          aws += get_letter_score(word[i]) * 2;
-          break;
-        case SquareType::TRIPLE_LETTER:
-          aws += get_letter_score(word[i]) * 3;
-          break;
-        case SquareType::DOUBLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 2;
-          break;
-        case SquareType::TRIPLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 3;
-          break;
-        case SquareType::DEFAULT:
-          aws += get_letter_score(word[i]);
-          break;
-        default:
-          throw std::runtime_error("square type unrecognized");
-      }
-      additional_words_score += aws;
+    // Cross-word: sum the existing tiles on both sides along the cross axis.
+    int neighbours = 0;
+    int cross_existing = 0;
+    for (int y = r - cross_dr, x = c - cross_dc; in_bounds(y, x) && board[y][x] != Letter::BLANK;
+         y -= cross_dr, x -= cross_dc) {
+      cross_existing += get_letter_score(board[y][x]);
+      neighbours++;
+    }
+    for (int y = r + cross_dr, x = c + cross_dc; in_bounds(y, x) && board[y][x] != Letter::BLANK;
+         y += cross_dr, x += cross_dc) {
+      cross_existing += get_letter_score(board[y][x]);
+      neighbours++;
+    }
+    if (neighbours > 0) {
+      cross_words_score += (cross_existing + new_tile_score) * word_mult;
     }
   }
 
-  return (word_multiplier * word_score) + additional_words_score + (len == 7 ? 50 : 0);
+  return (main_multiplier * main_score) + cross_words_score + (tiles_placed == 7 ? 50 : 0);
 }
 
 // ─── place_word_horizontally
