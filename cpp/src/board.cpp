@@ -107,12 +107,23 @@ void Board::build_square_types() {
 // ───────────────────────────────────────────────────────
 
 int Board::place_word(const std::vector<Letter>& word, Point start, Point end) {
+  return place_word(word, std::vector<bool>{}, start, end);
+}
+
+int Board::place_word(const std::vector<Letter>& word, const std::vector<bool>& is_blank,
+                      Point start, Point end) {
   if (!in_bounds(start.row, start.col))
     throw std::invalid_argument("Starting point is out of bounds");
+  if (!is_blank.empty() && is_blank.size() != word.size())
+    throw std::invalid_argument("is_blank must be empty or the same length as word");
+  for (Letter l : word) {
+    if (l == Letter::BLANK)
+      throw std::invalid_argument("Place a blank as the letter it stands for, with is_blank set");
+  }
 
   bool vertical = (start.col == end.col);
-  int score = vertical ? place_word_vertically(word, start.row, start.col)
-                       : place_word_horizontally(word, start.row, start.col);
+  int score = vertical ? place_word_vertically(word, is_blank, start.row, start.col)
+                       : place_word_horizontally(word, is_blank, start.row, start.col);
 
   if (first_move_) {
     first_move_ = false;
@@ -122,131 +133,109 @@ int Board::place_word(const std::vector<Letter>& word, Point start, Point end) {
   return score;
 }
 
-int Board::place_word(const Move& move) { return place_word(move.letters, move.start, move.end); }
+int Board::place_word(const Move& move) {
+  return place_word(move.letters, move.is_blank, move.start, move.end);
+}
 
 // ─── calculate_score
 // ─────────────────────────────────────────────────────────
 
 int Board::calculate_score(const std::vector<Letter>& word, int sp_row, int sp_col,
                            bool vertical) const {
-  int len = static_cast<int>(word.size());
-  int word_score = 0;
-  int additional_words_score = 0;
-  int word_multiplier = 1;
+  return calculate_score(word, std::vector<bool>{}, sp_row, sp_col, vertical);
+}
 
-  int row_step = vertical ? 1 : 0;
-  int col_step = vertical ? 0 : 1;
-  // cross directions: negative (above/left) and positive (below/right)
-  int cdr1 = vertical ? 0 : -1, cdc1 = vertical ? -1 : 0;
-  int cdr2 = vertical ? 0 : 1, cdc2 = vertical ? 1 : 0;
+// Official Scrabble scoring:
+//  - Every tile in the main word counts at face value. Premium squares apply only
+//    to tiles placed in this move.
+//  - Each new tile that has perpendicular neighbours forms ONE cross-word, which
+//    runs through the new tile and includes the tiles on both sides of it.
+//  - Blank tiles score 0, both new ones and ones already on the board.
+//  - The 50-point bonus is for playing 7 tiles in one move.
+// A new tile is a blank when is_blank[i] is set or when word[i] is Letter::BLANK.
+int Board::calculate_score(const std::vector<Letter>& word, const std::vector<bool>& is_blank,
+                           int sp_row, int sp_col, bool vertical) const {
+  const int len = static_cast<int>(word.size());
+  const int dr = vertical ? 1 : 0;  // main-word direction
+  const int dc = vertical ? 0 : 1;
+  const int pr = dc;  // perpendicular (cross-word) direction
+  const int pc = dr;
+
+  int main_sum = 0;
+  int word_multiplier = 1;
+  int cross_total = 0;
+  int tiles_played = 0;
 
   for (int i = 0; i < len; i++) {
-    int r = sp_row + i * row_step;
-    int c = sp_col + i * col_step;
+    const int r = sp_row + i * dr;
+    const int c = sp_col + i * dc;
 
-    if (board[r][c] != Letter::BLANK) continue;  // pre-existing tile, no bonus
+    if (board[r][c] != Letter::BLANK) {
+      main_sum += tile_value(r, c);  // existing tile: face value, no premium
+      continue;
+    }
 
-    // Main word: apply letter/word bonus for this new tile
+    tiles_played++;
+    const bool blank =
+        word[i] == Letter::BLANK || (i < static_cast<int>(is_blank.size()) && is_blank[i]);
+    const int value = blank ? 0 : get_letter_score(word[i]);
+
+    int letter_mult = 1;
+    int square_word_mult = 1;
     switch (square_types[r][c]) {
       case SquareType::DOUBLE_LETTER:
-        word_score += get_letter_score(word[i]) * 2;
+        letter_mult = 2;
         break;
       case SquareType::TRIPLE_LETTER:
-        word_score += get_letter_score(word[i]) * 3;
+        letter_mult = 3;
         break;
       case SquareType::DOUBLE_WORD:
-        word_score += get_letter_score(word[i]);
-        word_multiplier *= 2;
+        square_word_mult = 2;
         break;
       case SquareType::TRIPLE_WORD:
-        word_score += get_letter_score(word[i]);
-        word_multiplier *= 3;
+        square_word_mult = 3;
         break;
       case SquareType::DEFAULT:
-        word_score += get_letter_score(word[i]);
         break;
       default:
         throw std::runtime_error("square type unrecognized");
     }
 
-    // Cross word in negative direction (above / left)
-    if (in_bounds(r + cdr1, c + cdc1) && board[r + cdr1][c + cdc1] != Letter::BLANK) {
-      int aws = 0;
-      for (int y = r + cdr1, x = c + cdc1; in_bounds(y, x) && board[y][x] != Letter::BLANK;
-           y += cdr1, x += cdc1)
-        aws += get_letter_score(board[y][x]);
-      switch (square_types[r][c]) {
-        case SquareType::DOUBLE_LETTER:
-          aws += get_letter_score(word[i]) * 2;
-          break;
-        case SquareType::TRIPLE_LETTER:
-          aws += get_letter_score(word[i]) * 3;
-          break;
-        case SquareType::DOUBLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 2;
-          break;
-        case SquareType::TRIPLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 3;
-          break;
-        case SquareType::DEFAULT:
-          aws += get_letter_score(word[i]);
-          break;
-        default:
-          throw std::runtime_error("square type unrecognized");
-      }
-      additional_words_score += aws;
-    }
+    main_sum += value * letter_mult;
+    word_multiplier *= square_word_mult;
 
-    // Cross word in positive direction (below / right)
-    if (in_bounds(r + cdr2, c + cdc2) && board[r + cdr2][c + cdc2] != Letter::BLANK) {
-      int aws = 0;
-      for (int y = r + cdr2, x = c + cdc2; in_bounds(y, x) && board[y][x] != Letter::BLANK;
-           y += cdr2, x += cdc2)
-        aws += get_letter_score(board[y][x]);
-      switch (square_types[r][c]) {
-        case SquareType::DOUBLE_LETTER:
-          aws += get_letter_score(word[i]) * 2;
-          break;
-        case SquareType::TRIPLE_LETTER:
-          aws += get_letter_score(word[i]) * 3;
-          break;
-        case SquareType::DOUBLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 2;
-          break;
-        case SquareType::TRIPLE_WORD:
-          aws += get_letter_score(word[i]);
-          aws *= 3;
-          break;
-        case SquareType::DEFAULT:
-          aws += get_letter_score(word[i]);
-          break;
-        default:
-          throw std::runtime_error("square type unrecognized");
-      }
-      additional_words_score += aws;
+    // One cross-word through this tile: tiles on both sides plus the new tile.
+    int cross_sum = 0;
+    bool has_cross = false;
+    for (int y = r - pr, x = c - pc; in_bounds(y, x) && board[y][x] != Letter::BLANK;
+         y -= pr, x -= pc) {
+      cross_sum += tile_value(y, x);
+      has_cross = true;
     }
+    for (int y = r + pr, x = c + pc; in_bounds(y, x) && board[y][x] != Letter::BLANK;
+         y += pr, x += pc) {
+      cross_sum += tile_value(y, x);
+      has_cross = true;
+    }
+    if (has_cross) cross_total += (cross_sum + value * letter_mult) * square_word_mult;
   }
 
-  return (word_multiplier * word_score) + additional_words_score + (len == 7 ? 50 : 0);
+  return (main_sum * word_multiplier) + cross_total + (tiles_played == RACK_SIZE ? BINGO_BONUS : 0);
 }
 
 // ─── place_word_horizontally
 // ──────────────────────────────────────────────────
 
-int Board::place_word_horizontally(const std::vector<Letter>& word, int sp_row, int sp_col) {
+int Board::place_word_horizontally(const std::vector<Letter>& word,
+                                   const std::vector<bool>& is_blank, int sp_row, int sp_col) {
   int len = static_cast<int>(word.size());
   if (sp_col + len > BOARD_COLS) {
     throw std::invalid_argument("Word too long to fit horizontally at given position");
   }
 
   if (first_move_) {
-    // Mirrors Python: sp[0] != 7 or not (sp[1] <= 7 <= sp[1] + len(word))
-    // Note: sp[1] + len is the exclusive end, so this matches Python's
-    // behaviour exactly.
-    bool ok = (sp_row == 7) && (sp_col <= 7) && (7 <= sp_col + len);
+    // The word must cover the centre square: sp_col <= 7 <= sp_col + len - 1.
+    bool ok = (sp_row == 7) && (sp_col <= 7) && (7 < sp_col + len);
     if (!ok) {
       throw std::invalid_argument("First move must be on row 7 and cover the center column 7");
     }
@@ -261,10 +250,15 @@ int Board::place_word_horizontally(const std::vector<Letter>& word, int sp_row, 
     }
   }
 
-  int final_score = calculate_score(word, sp_row, sp_col, /*vertical=*/false);
+  int final_score = calculate_score(word, is_blank, sp_row, sp_col, /*vertical=*/false);
 
-  // Place letters
-  for (int i = 0; i < len; i++) board[sp_row][sp_col + i] = word[i];
+  // Place letters. Only new tiles can be blanks; existing tiles keep their flag.
+  for (int i = 0; i < len; i++) {
+    if (board[sp_row][sp_col + i] == Letter::BLANK) {
+      blank_tiles[sp_row][sp_col + i] = !is_blank.empty() && is_blank[i];
+    }
+    board[sp_row][sp_col + i] = word[i];
+  }
 
   // Update cross-checks (board already has new letters placed)
   for (int i = 0; i < len; i++) {
@@ -295,15 +289,16 @@ int Board::place_word_horizontally(const std::vector<Letter>& word, int sp_row, 
 // ─── place_word_vertically
 // ────────────────────────────────────────────────────
 
-int Board::place_word_vertically(const std::vector<Letter>& word, int sp_row, int sp_col) {
+int Board::place_word_vertically(const std::vector<Letter>& word, const std::vector<bool>& is_blank,
+                                 int sp_row, int sp_col) {
   int len = static_cast<int>(word.size());
   if (sp_row + len > BOARD_ROWS) {
     throw std::invalid_argument("Word too long to fit vertically at given position");
   }
 
   if (first_move_) {
-    // Mirrors Python: sp[1] != 7 or not (sp[0] <= 7 <= sp[0] + len(word))
-    bool ok = (sp_col == 7) && (sp_row <= 7) && (7 <= sp_row + len);
+    // The word must cover the centre square: sp_row <= 7 <= sp_row + len - 1.
+    bool ok = (sp_col == 7) && (sp_row <= 7) && (7 < sp_row + len);
     if (!ok) {
       throw std::invalid_argument("First move must be on column 7 and cover the center row 7");
     }
@@ -318,10 +313,15 @@ int Board::place_word_vertically(const std::vector<Letter>& word, int sp_row, in
     }
   }
 
-  int final_score = calculate_score(word, sp_row, sp_col, /*vertical=*/true);
+  int final_score = calculate_score(word, is_blank, sp_row, sp_col, /*vertical=*/true);
 
-  // Place letters
-  for (int i = 0; i < len; i++) board[sp_row + i][sp_col] = word[i];
+  // Place letters. Only new tiles can be blanks; existing tiles keep their flag.
+  for (int i = 0; i < len; i++) {
+    if (board[sp_row + i][sp_col] == Letter::BLANK) {
+      blank_tiles[sp_row + i][sp_col] = !is_blank.empty() && is_blank[i];
+    }
+    board[sp_row + i][sp_col] = word[i];
+  }
 
   // Update cross-checks (board already has new letters placed)
   for (int i = 0; i < len; i++) {

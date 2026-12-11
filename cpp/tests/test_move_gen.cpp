@@ -48,7 +48,8 @@ void verify_all_moves(const Board& original, const std::vector<Move>& moves) {
     copy.place_word(m);
     auto invalid = copy.validate_board();
     CHECK(invalid.empty());
-    int expected_score = original.calculate_score(m.letters, m.start.row, m.start.col, vert);
+    int expected_score =
+        original.calculate_score(m.letters, m.is_blank, m.start.row, m.start.col, vert);
     CHECK(m.score == expected_score);
   }
 }
@@ -143,8 +144,8 @@ TEST_CASE("generated move scores match calculate_score", "[move_gen]") {
   REQUIRE(it != moves.end());
 
   // After CAT is placed the center DWS is consumed.
-  // Only S (new tile) at DEFAULT square (7,10) contributes: score = 1.
-  CHECK(it->score == 1);
+  // C3 + A1 + T1 (pre-placed, face value) + S1 (new, DEFAULT square) = 6.
+  CHECK(it->score == 6);
 
   // Also verify score matches calculate_score directly
   std::vector<Letter> cats_word = {Letter::C, Letter::A, Letter::T, Letter::S};

@@ -65,6 +65,7 @@ class TestingValuationFunction:
 
         # Value: score differential from current player's perspective.
         # Obs metadata layout at offset 6102: [score0/500, score1/500, player, passes/6]
+        # (the blank-tile plane follows at OBS_BLANK_OFFSET = 6106)
         meta = obs[:, 6102:6106]       # [N, 4]
         score0 = meta[:, 0]            # player 0 cumulative score (normalised)
         score1 = meta[:, 1]            # player 1 cumulative score (normalised)

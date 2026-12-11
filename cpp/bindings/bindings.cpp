@@ -315,8 +315,25 @@ PYBIND11_MODULE(_cpp_ext, m) {
           },
           py::arg("word"), py::arg("start"), py::arg("end"))
       .def(
+          "place_word",
+          [](Board& b, const std::vector<Letter>& word, const py::tuple& start,
+             const py::tuple& end, const std::vector<bool>& is_blank) {
+            return b.place_word(word, is_blank, Point{start[0].cast<int>(), start[1].cast<int>()},
+                                Point{end[0].cast<int>(), end[1].cast<int>()});
+          },
+          py::arg("word"), py::arg("start"), py::arg("end"), py::arg("is_blank"))
+      .def(
           "place_word", [](Board& b, const Move& move) { return b.place_word(move); },
           py::arg("move"))
+      // blank_tiles: set of (row, col) squares whose tile was played from a blank
+      .def_property_readonly("blank_tiles",
+                             [](const Board& b) {
+                               py::set s;
+                               for (int r = 0; r < BOARD_ROWS; r++)
+                                 for (int c = 0; c < BOARD_COLS; c++)
+                                   if (b.blank_tiles[r][c]) s.add(py::make_tuple(r, c));
+                               return s;
+                             })
       .def(
           "calculate_score",
           [](const Board& b, const std::vector<Letter>& word, const py::tuple& starting_point,
@@ -326,6 +343,15 @@ PYBIND11_MODULE(_cpp_ext, m) {
             return b.calculate_score(word, row, col, vertical);
           },
           py::arg("word"), py::arg("starting_point"), py::arg("vertical"))
+      .def(
+          "calculate_score",
+          [](const Board& b, const std::vector<Letter>& word, const py::tuple& starting_point,
+             bool vertical, const std::vector<bool>& is_blank) {
+            int row = starting_point[0].cast<int>();
+            int col = starting_point[1].cast<int>();
+            return b.calculate_score(word, is_blank, row, col, vertical);
+          },
+          py::arg("word"), py::arg("starting_point"), py::arg("vertical"), py::arg("is_blank"))
       .def("__str__", &Board::to_string)
       .def("validate_board", &Board::validate_board,
            "Scan every row and column for contiguous tile runs and return a "
@@ -353,6 +379,7 @@ PYBIND11_MODULE(_cpp_ext, m) {
   // ── RL environment constants ───────────────────────────────────────────────
   m.attr("OBS_DIM") = OBS_DIM;
   m.attr("MAX_MOVES_PER_ENV") = MAX_MOVES_PER_ENV;
+  m.attr("OBS_BLANK_OFFSET") = OBS_BLANK_OFFSET;
 
   // ── ScrabbleEnv ────────────────────────────────────────────────────────────
   py::class_<ScrabbleEnv::StepResult>(m, "StepResult")
@@ -364,8 +391,7 @@ PYBIND11_MODULE(_cpp_ext, m) {
       });
 
   py::class_<ScrabbleEnv>(m, "ScrabbleEnv")
-      .def(py::init<std::shared_ptr<Gaddag>, uint32_t>(),
-           py::arg("dict"), py::arg("seed") = 0u)
+      .def(py::init<std::shared_ptr<Gaddag>, uint32_t>(), py::arg("dict"), py::arg("seed") = 0u)
       .def(py::init<const ScrabbleEnv&>())  // copy constructor — for MCTS node cloning
       .def("reset", &ScrabbleEnv::reset)
       .def("step", &ScrabbleEnv::step, py::arg("action_idx"))
@@ -375,19 +401,19 @@ PYBIND11_MODULE(_cpp_ext, m) {
       .def_property_readonly("current_player", &ScrabbleEnv::current_player)
       .def_property_readonly("consecutive_passes", &ScrabbleEnv::consecutive_passes)
       .def_property_readonly("bag_remaining", &ScrabbleEnv::bag_remaining)
-      .def_property_readonly(
-          "player_scores",
-          [](const ScrabbleEnv& e) {
-            return py::make_tuple(e.player_scores()[0], e.player_scores()[1]);
-          })
-      .def_property_readonly(
-          "rack",
-          [](const ScrabbleEnv& e) {
-            // Returns current player's rack as a list of Letter
-            py::list r;
-            for (Letter l : e.rack(e.current_player())) r.append(l);
-            return r;
-          });
+      .def_property_readonly("player_scores",
+                             [](const ScrabbleEnv& e) {
+                               return py::make_tuple(e.player_scores()[0], e.player_scores()[1]);
+                             })
+      .def_property_readonly("rack",
+                             [](const ScrabbleEnv& e) {
+                               // Returns current player's rack as a list of Letter
+                               py::list r;
+                               for (Letter l : e.rack(e.current_player())) r.append(l);
+                               return r;
+                             })
+      .def("set_rack", &ScrabbleEnv::set_rack, py::arg("player"), py::arg("rack"),
+           "Test/debug hook: replace a player's rack (tiles are not returned to the bag).");
 
   // ── VectorizedEnv ─────────────────────────────────────────────────────────
   // Helper: expose a flat C++ vector as a typed numpy array with explicit shape.

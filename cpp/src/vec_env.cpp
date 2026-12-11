@@ -1,5 +1,8 @@
 #include "scrabble/vec_env.hpp"
 
+#include <stdexcept>
+#include <string>
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -47,6 +50,12 @@ void VectorizedEnv::reset_all() {
 }
 
 void VectorizedEnv::step_all() {
+  // Check actions before the parallel region: an exception must not leave it.
+  for (int i = 0; i < num_envs_; i++) {
+    if (action_buf_[i] < 0) {
+      throw std::out_of_range("step_all: action for env " + std::to_string(i) + " is negative");
+    }
+  }
 #pragma omp parallel for schedule(dynamic, 1)
   for (int i = 0; i < num_envs_; i++) {
     auto r = envs_[i].step(action_buf_[i]);

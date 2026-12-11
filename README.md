@@ -96,15 +96,17 @@ Interface: `reset()`, `step(action_idx)`, `get_valid_moves(...)`, `fill_observat
 Runs N independent game environments in parallel and exposes zero-copy numpy buffers for use with GPU inference. All buffer writes go directly into pre-allocated arrays; no Python-side copies needed.
 
 Key constants (also exported to Python):
-- `OBS_DIM = 6106` — observation vector size per environment
+- `OBS_DIM = 6331` — observation vector size per environment
+- `OBS_BLANK_OFFSET = 6106` — start of the blank-tile plane
 - `MAX_MOVES_PER_ENV = 4096` — maximum valid moves per position
 
-**Observation layout** (6106 floats):
+**Observation layout** (6331 floats):
 - `[0..6074]` — 15×15×27 one-hot board encoding (indices 0–25 = A–Z, 26 = empty)
 - `[6075..6101]` — current player's rack (27 floats, normalized by 1/7)
 - `[6102..6105]` — metadata: `score0/500`, `score1/500`, `current_player`, `passes/6`
+- `[6106..6330]` — 15×15 blank plane (1.0 where the tile on that square is a blank)
 
-**Shared buffers:** `obs_buf_`, `action_buf_`, `reward_buf_`, `done_buf_`, `move_coords_`, `move_letters_`, `move_is_blank_`, `move_scores_`, `num_moves_buf_`. The pass move is always the last entry in the valid-moves list (sentinel coords `(-1, -1, -1, -1)`, score 0).
+**Shared buffers:** `obs_buf_`, `action_buf_`, `reward_buf_`, `done_buf_`, `move_coords_`, `move_letters_`, `move_is_blank_`, `move_scores_`, `num_moves_buf_`. The pass move is always the last entry in the valid-moves list (sentinel coords `(-1, -1, -1, -1)`, score 0). When a position has more than 4,095 legal moves, only the 4,095 highest-scoring moves are kept, so buffer slot `i` and `step(i)` always name the same move.
 
 ---
 

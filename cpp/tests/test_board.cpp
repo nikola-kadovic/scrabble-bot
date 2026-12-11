@@ -137,31 +137,31 @@ TEST_CASE("Board horizontal cross check: PAYABLE example", "[board]") {
   auto g = make_gaddag({"PA", "ABLE", "PAYABLE", "PARABLE"});
   Board b(g);
 
-  // Place "PA" horizontally at (7,5)
-  b.place_word({Letter::P, Letter::A}, Point{7, 5}, Point{7, 6});
+  // Place "PA" horizontally at (7,6) (the first move must cover the centre)
+  b.place_word({Letter::P, Letter::A}, Point{7, 6}, Point{7, 7});
 
-  // Below P at (8,5): only A (from PA)
-  CHECK(cross_check_count(b.vertical_cross_checks[8][5]) == 1);
+  // Below P at (8,6): only A (from PA)
+  CHECK(cross_check_count(b.vertical_cross_checks[8][6]) == 1);
 
-  // Above A at (6,6): only P (from PA)
-  CHECK(cross_check_count(b.vertical_cross_checks[6][6]) == 1);
-  CHECK(cross_check_has(b.vertical_cross_checks[6][6], Letter::P));
+  // Above A at (6,7): only P (from PA)
+  CHECK(cross_check_count(b.vertical_cross_checks[6][7]) == 1);
+  CHECK(cross_check_has(b.vertical_cross_checks[6][7], Letter::P));
 
-  // Above P at (6,5): nothing
-  CHECK(b.vertical_cross_checks[6][5] == CROSS_CHECK_NONE);
-  // Below A at (8,6): nothing
-  CHECK(b.vertical_cross_checks[8][6] == CROSS_CHECK_NONE);
+  // Above P at (6,6): nothing
+  CHECK(b.vertical_cross_checks[6][6] == CROSS_CHECK_NONE);
+  // Below A at (8,7): nothing
+  CHECK(b.vertical_cross_checks[8][7] == CROSS_CHECK_NONE);
 
-  // Left of P at (7,4): nothing
-  CHECK(b.horizontal_cross_checks[7][4] == CROSS_CHECK_NONE);
-  // Right of A at (7,7): nothing
-  CHECK(b.horizontal_cross_checks[7][7] == CROSS_CHECK_NONE);
+  // Left of P at (7,5): nothing
+  CHECK(b.horizontal_cross_checks[7][5] == CROSS_CHECK_NONE);
+  // Right of A at (7,8): nothing
+  CHECK(b.horizontal_cross_checks[7][8] == CROSS_CHECK_NONE);
 
-  // Place "ABLE" horizontally at (7,8)
-  b.place_word({Letter::A, Letter::B, Letter::L, Letter::E}, Point{7, 8}, Point{7, 11});
+  // Place "ABLE" horizontally at (7,9)
+  b.place_word({Letter::A, Letter::B, Letter::L, Letter::E}, Point{7, 9}, Point{7, 12});
 
-  // Gap at (7,7) should allow R and Y (for PARABLE / PAYABLE)
-  CrossCheckSet gap = b.horizontal_cross_checks[7][7];
+  // Gap at (7,8) should allow R and Y (for PARABLE / PAYABLE)
+  CrossCheckSet gap = b.horizontal_cross_checks[7][8];
   CHECK(cross_check_count(gap) == 2);
   CHECK(cross_check_has(gap, Letter::R));
   CHECK(cross_check_has(gap, Letter::Y));
@@ -200,39 +200,41 @@ TEST_CASE("Scoring: TRACE horizontal, DLS + DWS at center", "[scoring]") {
   CHECK(score == 16);
 }
 
-// 3. TLS triples one letter on a second move (already-placed tile skipped).
+// 3. TLS triples one letter on a second move. The pre-placed tile counts at face value.
 // Setup: ACT horizontal at (7,5) → A(1)+C(3)+T(7,7,DWS→1) * 2 = 10.
-// Move: MIA vertical at (5,5): M(5,5)=TLS(9), I(6,5)=1, A(7,5)=pre-placed.
-// word_score=10, multiplier=1 → 10.
-TEST_CASE("Scoring: MIA vertical, TLS + pre-placed tile skip", "[scoring]") {
+// Move: MIA vertical at (5,5): M(5,5)=TLS(9), I(6,5)=1, A(7,5)=pre-placed(1, no premium).
+// word_score=11, multiplier=1 → 11.
+TEST_CASE("Scoring: MIA vertical, TLS + pre-placed tile at face value", "[scoring]") {
   auto g = make_gaddag({});
   Board b(g);
   b.place_word({Letter::A, Letter::C, Letter::T}, Point{7, 5}, Point{7, 7});  // setup
   int score = b.place_word({Letter::M, Letter::I, Letter::A}, Point{5, 5}, Point{7, 5});
-  CHECK(score == 10);
+  CHECK(score == 11);
 }
 
-// 4. DWS doubles whole word on a second move (already-placed tile skipped).
-// Setup: ACE horizontal at (7,4) → 5.
+// 4. DWS doubles the whole word on a second move, including the pre-placed tile.
+// Setup: ACES horizontal at (7,4) (covers the centre).
 // Move: YOGA vertical at (4,4): Y(4,4)=DWS(4,×2), O(5,4)=1, G(6,4)=2,
-// A(7,4)=pre-placed. word_score=7, multiplier=2 → 14.
-TEST_CASE("Scoring: YOGA vertical, DWS + pre-placed tile skip", "[scoring]") {
+// A(7,4)=pre-placed(1). word_score=8, multiplier=2 → 16.
+TEST_CASE("Scoring: YOGA vertical, DWS + pre-placed tile at face value", "[scoring]") {
   auto g = make_gaddag({});
   Board b(g);
-  b.place_word({Letter::A, Letter::C, Letter::E}, Point{7, 4}, Point{7, 6});  // setup
+  b.place_word({Letter::A, Letter::C, Letter::E, Letter::S}, Point{7, 4}, Point{7, 7});  // setup
   int score = b.place_word({Letter::Y, Letter::O, Letter::G, Letter::A}, Point{4, 4}, Point{7, 4});
-  CHECK(score == 14);
+  CHECK(score == 16);
 }
 
 // 5. TWS × DLS + bingo bonus.
-// MIGRANT horizontal at (7,0): M(7,0)=TWS(3,×3), I(7,1)=1, G(7,2)=2,
-// R(7,3)=DLS(2), A(7,4)=1, N(7,5)=1, T(7,6)=1. word_score=11, ×3 + 50 = 83.
+// Setup: A at the centre (the first move must cover it).
+// MIGRANT horizontal at (0,0): M(0,0)=TWS(3,×3), I(0,1)=1, G(0,2)=2,
+// R(0,3)=DLS(2), A(0,4)=1, N(0,5)=1, T(0,6)=1. word_score=11, ×3 + 50 = 83.
 TEST_CASE("Scoring: MIGRANT horizontal, TWS + DLS + bingo", "[scoring]") {
   auto g = make_gaddag({});
   Board b(g);
+  b.place_word({Letter::A}, Point{7, 7}, Point{7, 7});  // setup: A at center
   int score =
       b.place_word({Letter::M, Letter::I, Letter::G, Letter::R, Letter::A, Letter::N, Letter::T},
-                   Point{7, 0}, Point{7, 6});
+                   Point{0, 0}, Point{0, 6});
   CHECK(score == 83);
 }
 
@@ -276,16 +278,16 @@ TEST_CASE("Scoring: MIGRATE horizontal, DWS bingo", "[scoring]") {
   CHECK(score == 70);
 }
 
-// 9. Pre-placed letters score zero; only the new tile is counted.
+// 9. Pre-placed letters count at face value; only premiums under new tiles apply.
 // Setup: ACE horizontal at (7,5) → 10.
-// Move: ACES horizontal at (7,5): A C E pre-placed (skip), S(7,8)=DEFAULT(1).
-// word_score=1, multiplier=1 → 1.
-TEST_CASE("Scoring: ACES horizontal, overlap scores only new tile", "[scoring]") {
+// Move: ACES horizontal at (7,5): A1 C3 E1 pre-placed, S(7,8)=DEFAULT(1).
+// word_score=6, multiplier=1 → 6.
+TEST_CASE("Scoring: ACES horizontal, pre-placed tiles count at face value", "[scoring]") {
   auto g = make_gaddag({});
   Board b(g);
   b.place_word({Letter::A, Letter::C, Letter::E}, Point{7, 5}, Point{7, 7});  // setup
   int score = b.place_word({Letter::A, Letter::C, Letter::E, Letter::S}, Point{7, 5}, Point{7, 8});
-  CHECK(score == 1);
+  CHECK(score == 6);
 }
 
 // 10. Cross-word formed below a new horizontal tile.
@@ -317,15 +319,15 @@ TEST_CASE("Scoring: BA vertical, cross-word on right side", "[scoring]") {
 }
 
 // 12. Cross-word on the left side of a new vertical tile.
-// Move 1: ACE horizontal at (7,4): A(7,4)=1, C(7,5)=3, E(7,6)=1 → 5.
-// Move 2: BA vertical at (6,7): B(6,7)=DEFAULT(3); A(7,7)=DEFAULT(1) +
-// cross left: E(7,6)+C(7,5)+A(7,4)=5, plus A contribution=1 → additional=6.
+// Move 1: ACE horizontal at (7,6) (covers the centre).
+// Move 2: BA vertical at (6,9): B(6,9)=DEFAULT(3); A(7,9)=DEFAULT(1) +
+// cross left: E(7,8)+C(7,7)+A(7,6)=5, plus A contribution=1 → additional=6.
 // word_score=4, multiplier=1, additional=6 → 10.
 TEST_CASE("Scoring: BA vertical, cross-word on left side", "[scoring]") {
   auto g = make_gaddag({});
   Board b(g);
-  b.place_word({Letter::A, Letter::C, Letter::E}, Point{7, 4}, Point{7, 6});  // ACE horizontal
-  int score = b.place_word({Letter::B, Letter::A}, Point{6, 7}, Point{7, 7});
+  b.place_word({Letter::A, Letter::C, Letter::E}, Point{7, 6}, Point{7, 8});  // ACE horizontal
+  int score = b.place_word({Letter::B, Letter::A}, Point{6, 9}, Point{7, 9});
   CHECK(score == 10);
 }
 

@@ -16,6 +16,7 @@ BOARD_ROWS: int
 BOARD_COLS: int
 LETTER_SCORES: dict[Letter, int]
 OBS_DIM: int
+OBS_BLANK_OFFSET: int  # start of the 15×15 blank-tile plane in an observation
 MAX_MOVES_PER_ENV: int
 
 # ── Letter ────────────────────────────────────────────────────────────────────
@@ -157,6 +158,8 @@ class Board:
     @property
     def square_types(self) -> dict[tuple[int, int], SquareType]: ...
     @property
+    def blank_tiles(self) -> set[tuple[int, int]]: ...  # squares holding a blank tile
+    @property
     def _anchor_points(self) -> set[tuple[int, int]]: ...
     @property
     def _horizontal_cross_checks(self) -> list[list[set[Letter]]]: ...
@@ -168,9 +171,26 @@ class Board:
         self, word: list[Letter], start: tuple[int, int], end: tuple[int, int]
     ) -> int: ...
     @overload
+    def place_word(
+        self,
+        word: list[Letter],
+        start: tuple[int, int],
+        end: tuple[int, int],
+        is_blank: list[bool],
+    ) -> int: ...
+    @overload
     def place_word(self, move: Move) -> int: ...
+    @overload
     def calculate_score(
         self, word: list[Letter], starting_point: tuple[int, int], vertical: bool
+    ) -> int: ...
+    @overload
+    def calculate_score(
+        self,
+        word: list[Letter],
+        starting_point: tuple[int, int],
+        vertical: bool,
+        is_blank: list[bool],
     ) -> int: ...
     def validate_board(self) -> list[str]: ...
     def get_all_valid_moves(self, rack: list[Letter]) -> list[Move]: ...
@@ -210,6 +230,7 @@ class ScrabbleEnv:
     def player_scores(self) -> tuple[int, int]: ...
     @property
     def rack(self) -> list[Letter]: ...
+    def set_rack(self, player: int, rack: list[Letter]) -> None: ...  # test/debug hook
 
 class VectorizedEnv:
     def __init__(self, dict: Gaddag, num_envs: int, seed: int = 0) -> None: ...

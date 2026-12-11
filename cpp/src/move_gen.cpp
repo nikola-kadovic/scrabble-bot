@@ -77,22 +77,19 @@ void Board::record_move(const std::vector<TileEntry>& left_part,
 
   // Full word in order = reverse(left_part) + right_part
   // word_letters: actual played letters (A-Z, never BLANK) stored in Move
-  // score_letters: uses BLANK for blank tiles so scoring gives 0 for blanks
-  std::vector<Letter> word_letters, score_letters;
+  // is_blank_vec: true for new tiles played from a blank (they score 0)
+  std::vector<Letter> word_letters;
   std::vector<bool> is_blank_vec;
   word_letters.reserve(total);
-  score_letters.reserve(total);
   is_blank_vec.reserve(total);
 
   for (int i = num_left - 1; i >= 0; i--) {
     const auto& t = left_part[i];
     word_letters.push_back(t.gaddag_letter);
-    score_letters.push_back(t.score_letter());
     is_blank_vec.push_back(t.is_blank);
   }
   for (const auto& t : right_part) {
     word_letters.push_back(t.gaddag_letter);
-    score_letters.push_back(t.score_letter());
     is_blank_vec.push_back(t.is_blank);
   }
 
@@ -101,7 +98,7 @@ void Board::record_move(const std::vector<TileEntry>& left_part,
   int word_end_r = word_start_r + dr * (total - 1);
   int word_end_c = word_start_c + dc * (total - 1);
 
-  int score = calculate_score(score_letters, word_start_r, word_start_c, vertical);
+  int score = calculate_score(word_letters, is_blank_vec, word_start_r, word_start_c, vertical);
 
   results.push_back(Move{Point{word_start_r, word_start_c}, Point{word_end_r, word_end_c},
                          std::move(word_letters), std::move(is_blank_vec), score});
@@ -179,9 +176,25 @@ void Board::extend_left(int r, int c, bool vertical, const State* state,
   // Option B: extend one more step left (if limit allows and square is empty)
   if (limit > 0 && in_bounds(r, c) && board[r][c] == Letter::BLANK) {
     const auto& cc = get_cross_checks_for(r, c, vertical);
+
+    // A word can end on the anchor square (no right part) when the squares just
+    // before the new leftmost tile and just after the anchor are both empty.
+    const bool before_empty = !in_bounds(r - dr, c - dc) || board[r - dr][c - dc] == Letter::BLANK;
+    const bool after_anchor_empty = !in_bounds(anchor_r + dr, anchor_c + dc) ||
+                                    board[anchor_r + dr][anchor_c + dc] == Letter::BLANK;
+
     for (Letter rack_tile : unique_rack_tiles(rack)) {
       for (auto [gaddag_L, is_blank] : candidates_for(rack_tile)) {
         if (!cross_check_has(cc, gaddag_L)) continue;
+
+        // gaddag_L completes a word whose last letter is on the anchor square.
+        if (before_empty && after_anchor_empty &&
+            ltmaw_has(state->letters_that_make_a_word, gaddag_L)) {
+          left_part.push_back({gaddag_L, is_blank, true});
+          const std::vector<TileEntry> empty_right;
+          record_move(left_part, empty_right, anchor_r, anchor_c, vertical, results);
+          left_part.pop_back();
+        }
 
         const auto *next_state = state->get_next_state(static_cast<int>(gaddag_L));
         if (!next_state) continue;

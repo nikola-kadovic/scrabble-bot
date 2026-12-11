@@ -14,6 +14,8 @@ namespace scrabble {
 
 constexpr int BOARD_ROWS = 15;
 constexpr int BOARD_COLS = 15;
+constexpr int RACK_SIZE = 7;
+constexpr int BINGO_BONUS = 50;
 
 enum class SquareType : uint8_t {
   DEFAULT = 0,
@@ -37,6 +39,10 @@ class Board {
 
   std::array<std::array<bool, BOARD_COLS>, BOARD_ROWS> anchor_points{};
 
+  // blank_tiles[r][c] is true when the tile on (r, c) was played from a blank.
+  // `board` stores the letter the blank stands for; a blank always scores 0.
+  std::array<std::array<bool, BOARD_COLS>, BOARD_ROWS> blank_tiles{};
+
   explicit Board(std::shared_ptr<Gaddag> dictionary);
 
   // Place a word (list of Letters). Direction inferred: start.row == end.row →
@@ -44,12 +50,21 @@ class Board {
   // on invalid placement. Returns the points earned from placing the word.
   int place_word(const std::vector<Letter>& word, Point start, Point end);
 
+  // Same, but is_blank[i] marks word[i] as played from a blank tile. An empty
+  // is_blank means no blanks.
+  int place_word(const std::vector<Letter>& word, const std::vector<bool>& is_blank, Point start,
+                 Point end);
+
   // Convenience: apply a pre-built Move directly.
   int place_word(const Move& move);
 
   // Compute the score for placing word at (row, col), horizontal or vertical,
   // without modifying the board. Assumes the placement is valid.
   int calculate_score(const std::vector<Letter>& word, int row, int col, bool vertical) const;
+
+  // Same, but is_blank[i] marks a NEW tile word[i] as a blank (scores 0).
+  int calculate_score(const std::vector<Letter>& word, const std::vector<bool>& is_blank, int row,
+                      int col, bool vertical) const;
 
   std::string to_string() const;
 
@@ -71,8 +86,6 @@ class Board {
     bool is_blank;         // true = was played as a blank tile (scores 0)
     bool is_new;           // true = placed from rack; false = existing board tile
 
-    Letter score_letter() const { return is_blank ? Letter::BLANK : gaddag_letter; }
-
     std::string letters_str() const {
       if (is_blank) {
         char c = letter_to_char(gaddag_letter);
@@ -84,8 +97,15 @@ class Board {
 
   void build_square_types();
 
-  int place_word_horizontally(const std::vector<Letter>& word, int row, int col);
-  int place_word_vertically(const std::vector<Letter>& word, int row, int col);
+  int place_word_horizontally(const std::vector<Letter>& word, const std::vector<bool>& is_blank,
+                              int row, int col);
+  int place_word_vertically(const std::vector<Letter>& word, const std::vector<bool>& is_blank,
+                            int row, int col);
+
+  // Score of the tile already on (row, col): 0 for a blank, else the letter's value.
+  int tile_value(int row, int col) const noexcept {
+    return blank_tiles[row][col] ? 0 : get_letter_score(board[row][col]);
+  }
 
   void update_horizontal_cross_checks(int row, int col);
   void update_vertical_cross_checks(int row, int col);

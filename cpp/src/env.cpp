@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 
 namespace scrabble {
 
@@ -61,6 +63,13 @@ void ScrabbleEnv::ensure_moves_valid() const {
     cached_moves_.clear();
   } else {
     cached_moves_ = board_.get_all_valid_moves(racks_[current_player_]);
+    // Keep the move list the same size as the buffer, so that buffer slot i and
+    // step(i) always name the same move. Keep the highest-scoring moves.
+    if (static_cast<int>(cached_moves_.size()) > MAX_REGULAR_MOVES) {
+      std::stable_sort(cached_moves_.begin(), cached_moves_.end(),
+                       [](const Move& a, const Move& b) { return a.score > b.score; });
+      cached_moves_.erase(cached_moves_.begin() + MAX_REGULAR_MOVES, cached_moves_.end());
+    }
   }
   moves_dirty_ = false;
 }
@@ -91,6 +100,13 @@ void ScrabbleEnv::fill_observation(float* buf) const noexcept {
   meta[1] = static_cast<float>(scores_[1]) / 500.0f;
   meta[2] = static_cast<float>(current_player_);
   meta[3] = static_cast<float>(consecutive_passes_) / 6.0f;
+  // ── Blank plane: 225 floats at offset 6106 ───────────────────────────────
+  float* blank_plane = buf + OBS_BLANK_OFFSET;
+  for (int r = 0; r < BOARD_ROWS; r++) {
+    for (int c = 0; c < BOARD_COLS; c++) {
+      blank_plane[r * BOARD_COLS + c] = board_.blank_tiles[r][c] ? 1.0f : 0.0f;
+    }
+  }
 }
 
 int ScrabbleEnv::get_valid_moves(int8_t* coords, uint8_t* letters, uint8_t* is_blank,
@@ -98,10 +114,13 @@ int ScrabbleEnv::get_valid_moves(int8_t* coords, uint8_t* letters, uint8_t* is_b
   if (max_n <= 0) return 0;
   ensure_moves_valid();
 
-  int n = static_cast<int>(cached_moves_.size());
-  // +1 for the pass move; capped at max_n
-  int count = std::min(n + 1, max_n);
-  int num_regular = count - 1;
+  int n = static_cast<int>(cached_moves_.size());  // <= MAX_REGULAR_MOVES
+  int count = n + 1;                               // +1 for the pass move
+  if (count > max_n) {
+    throw std::invalid_argument("get_valid_moves: max_n=" + std::to_string(max_n) +
+                                " is too small for " + std::to_string(count) + " entries");
+  }
+  int num_regular = n;
 
   for (int j = 0; j < num_regular; j++) {
     const Move& move = cached_moves_[j];
@@ -163,6 +182,9 @@ std::vector<Move> ScrabbleEnv::get_all_valid_moves_py() const {
 }
 
 ScrabbleEnv::StepResult ScrabbleEnv::step(int action_idx) {
+  if (action_idx < 0) {
+    throw std::out_of_range("step: action_idx must be >= 0, got " + std::to_string(action_idx));
+  }
   ensure_moves_valid();
 
   int n = static_cast<int>(cached_moves_.size());

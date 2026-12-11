@@ -13,8 +13,11 @@
 
 namespace scrabble {
 
-constexpr int OBS_DIM = 6106;
+constexpr int OBS_BLANK_OFFSET = 6106;
+constexpr int OBS_DIM = OBS_BLANK_OFFSET + 15 * 15;
 constexpr int MAX_MOVES_PER_ENV = 4096;
+// Regular moves kept per position; the last buffer slot is always the pass move.
+constexpr int MAX_REGULAR_MOVES = MAX_MOVES_PER_ENV - 1;
 
 // Single Scrabble game environment. Copyable (Board is a value type) for MCTS cloning.
 class ScrabbleEnv {
@@ -35,11 +38,15 @@ class ScrabbleEnv {
   //   [0..6074]   board 15×15×27 one-hot  (ch26 == empty)
   //   [6075..6101] rack 27 floats          (count/7.0 per letter)
   //   [6102..6105] metadata               (score0/500, score1/500, player, passes/6)
+  //   [6106..6330] blank plane 15×15       (1.0 where the tile is a blank)
   void fill_observation(float* buf) const noexcept;
 
   // Write move data into pre-allocated caller-owned arrays.
-  // Pass move is always last: coords=(-1,-1,-1,-1), letters=26-filled, score=0.
-  // Returns number of entries written (including pass).
+  // At most MAX_REGULAR_MOVES regular moves are kept (the highest-scoring ones);
+  // the pass move is always last: coords=(-1,-1,-1,-1), letters=26-filled, score=0.
+  // Returns number of entries written (including pass). Index i < count - 1 in the
+  // buffer is the same move as step(i), and step(count - 1) passes.
+  // Throws std::invalid_argument if max_n is too small to hold every entry.
   int get_valid_moves(int8_t* coords,    // [max_n × 4]  start_r,c end_r,c
                       uint8_t* letters,  // [max_n × 7]  new-tile letters (26=unused)
                       uint8_t* is_blank, // [max_n × 7]  1 if blank tile
@@ -49,6 +56,8 @@ class ScrabbleEnv {
   // Python-friendly: returns list of Move objects with pass as last sentinel.
   std::vector<Move> get_all_valid_moves_py() const;
 
+  // Play move action_idx, or pass when action_idx >= the number of regular moves.
+  // Throws std::out_of_range for a negative action_idx.
   StepResult step(int action_idx);
 
   // Accessors (for tests and Python bindings)
@@ -58,6 +67,12 @@ class ScrabbleEnv {
   const std::array<int, 2>& player_scores() const { return scores_; }
   const std::vector<Letter>& rack(int player) const { return racks_[player]; }
   const Board& board() const { return board_; }
+
+  // Test/debug hook: replace a player's rack. Does not return tiles to the bag.
+  void set_rack(int player, std::vector<Letter> rack) {
+    racks_[player] = std::move(rack);
+    moves_dirty_ = true;
+  }
   int bag_remaining() const { return bag_end_; }
 
  private:

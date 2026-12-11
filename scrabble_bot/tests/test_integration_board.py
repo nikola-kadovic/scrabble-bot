@@ -157,32 +157,33 @@ class TestHorizontalCrossChecks:
         g = make_gaddag("PA", "ABLE", "PAYABLE", "PARABLE")
         b = Board(g)
 
-        b.place_word([Letter.P, Letter.A], (7, 5), (7, 6))
+        # The first move must cover the centre, so PA goes on (7,6)-(7,7).
+        b.place_word([Letter.P, Letter.A], (7, 6), (7, 7))
 
         vcc = b._vertical_cross_checks
         hcc = b._horizontal_cross_checks
 
-        assert len(vcc[8][5]) == 1
-        assert Letter.A in vcc[8][1]
-        assert len(vcc[6][6]) == 1
-        assert Letter.P in vcc[6][6]
-        assert len(vcc[6][5]) == 0
-        assert len(vcc[8][6]) == 0
+        assert len(vcc[8][6]) == 1
+        assert Letter.A in vcc[8][6]
+        assert len(vcc[6][7]) == 1
+        assert Letter.P in vcc[6][7]
+        assert len(vcc[6][6]) == 0
+        assert len(vcc[8][7]) == 0
 
-        assert len(hcc[7][4]) == 0
-        assert len(hcc[7][7]) == 0
+        assert len(hcc[7][5]) == 0
+        assert len(hcc[7][8]) == 0
 
-        b.place_word([Letter.A, Letter.B, Letter.L, Letter.E], (7, 8), (7, 11))
+        b.place_word([Letter.A, Letter.B, Letter.L, Letter.E], (7, 9), (7, 12))
 
         vcc = b._vertical_cross_checks
         hcc = b._horizontal_cross_checks
 
-        assert len(hcc[7][7]) == 2
-        assert Letter.R in hcc[7][7]
-        assert Letter.Y in hcc[7][7]
+        assert len(hcc[7][8]) == 2
+        assert Letter.R in hcc[7][8]
+        assert Letter.Y in hcc[7][8]
 
-        assert len(vcc[6][8]) == 1
-        assert Letter.P in vcc[6][8]
+        assert len(vcc[6][9]) == 1
+        assert Letter.P in vcc[6][9]
 
 
 class TestAnchorPoints:
