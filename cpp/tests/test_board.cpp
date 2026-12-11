@@ -337,8 +337,8 @@ TEST_CASE("Scoring: TRACES, pre-placed tile on DLS gets no premium", "[scoring]"
   Board b(g);
   b.place_word({Letter::T, Letter::R, Letter::A, Letter::C, Letter::E}, Point{7, 3},
                Point{7, 7});  // setup
-  int score = b.place_word(
-      {Letter::T, Letter::R, Letter::A, Letter::C, Letter::E, Letter::S}, Point{7, 3}, Point{7, 8});
+  int score = b.place_word({Letter::T, Letter::R, Letter::A, Letter::C, Letter::E, Letter::S},
+                           Point{7, 3}, Point{7, 8});
   CHECK(score == 8);
 }
 
@@ -350,9 +350,9 @@ TEST_CASE("Scoring: RELATING, 8-letter word with 7 new tiles is a bingo", "[scor
   auto g = make_gaddag({});
   Board b(g);
   b.place_word({Letter::E}, Point{7, 7}, Point{7, 7});  // setup
-  int score = b.place_word({Letter::R, Letter::E, Letter::L, Letter::A, Letter::T, Letter::I,
-                            Letter::N, Letter::G},
-                           Point{7, 6}, Point{7, 13});
+  int score = b.place_word(
+      {Letter::R, Letter::E, Letter::L, Letter::A, Letter::T, Letter::I, Letter::N, Letter::G},
+      Point{7, 6}, Point{7, 13});
   CHECK(score == 60);
 }
 
@@ -364,9 +364,9 @@ TEST_CASE("Scoring: RETAILS, 7-letter word with 6 new tiles is not a bingo", "[s
   auto g = make_gaddag({});
   Board b(g);
   b.place_word({Letter::E}, Point{7, 7}, Point{7, 7});  // setup
-  int score = b.place_word(
-      {Letter::R, Letter::E, Letter::T, Letter::A, Letter::I, Letter::L, Letter::S}, Point{7, 6},
-      Point{7, 12});
+  int score =
+      b.place_word({Letter::R, Letter::E, Letter::T, Letter::A, Letter::I, Letter::L, Letter::S},
+                   Point{7, 6}, Point{7, 12});
   CHECK(score == 8);
 }
 
