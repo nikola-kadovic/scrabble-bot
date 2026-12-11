@@ -14,14 +14,14 @@ This separation keeps the hot path (move generation, MCTS simulations) in native
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  Python RL/Training Layer  (scrabble_bot/)                      │
-│  MCTSAgent · SelfPlayTrainer · ReplayBuffer · ScrabbleVecEnv    │
+│  MCTSAgent · ReplayBuffer · ScrabbleVecEnv                      │
 └──────────────────────────────┬──────────────────────────────────┘
                                │  pybind11
                                ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │  C++ Core  (_cpp_ext)                                           │
 │  Gaddag · Board · MoveGen · ScrabbleEnv · VectorizedEnv         │
-│  MCTSTree · VectorizedMCTS                                      │
+│  MCTSTree · VectorizedMCTS (determinized PUCT)                  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -114,35 +114,21 @@ Key constants (also exported to Python):
 
 ### MCTS
 
-**C++ implementation:** `cpp/include/scrabble/mcts.hpp` · `cpp/src/mcts.cpp`  
-**Vectorized:** `cpp/include/scrabble/vec_mcts.hpp` · `cpp/src/vec_mcts.cpp`
+**Spec:** `docs/mcts_spec.md`  
+**C++:** `cpp/include/scrabble/mcts.hpp` · `cpp/src/mcts.cpp`  
+**Python:** `scrabble_bot/mcts.py`
 
-Each `MCTSNode` holds a copy of `ScrabbleEnv`, a visit count, accumulated value, and a prior probability from the neural network. Node selection uses the PUCT formula:
+Determinized PUCT search (ISMCTS) with small delta nodes:
 
-```
-UCB(s, a) = Q(s, a) + c_puct · P(s, a) · √N(parent) / (1 + N(s, a))
-```
+- **No hidden information.** Each simulation starts from a copy of the root with the opponent's rack and the bag order sampled again from the unseen tiles. The search never sees the real opponent rack or the future draws.
+- **Delta nodes.** A node stores only the move that leads to it (a 16-byte `Action`, identified by its content, not by a move-list index), plus N, W, P and an availability count. The state is rebuilt by replaying the path in each simulation.
+- **Availability-based PUCT:** `Q(a) + c_puct · P(a) · √available(a) / (1 + N(a))`. A child that is legal only in some samples is not over-explored.
+- **Widening.** When a sample has legal moves that are not children yet, the node is evaluated again and the best new moves (by prior) are added, up to `max_children` legal children per sample.
+- **Batching.** `VectorizedMCTS` holds one tree per game and gives one leaf per tree per network call, in the same buffer layout as `VectorizedEnv`.
 
-Default constants: `c_puct = 1.5`, `dirichlet_alpha = 0.03`, `dirichlet_epsilon = 0.25`, `num_sims = 50`, `VALUE_NORM_SCALE = 200`.
+Defaults (`MCTSConfig`): `c_puct = 1.5`, `max_children = 64`, `dirichlet_alpha = 0.03`, `dirichlet_epsilon = 0.25`, `value_scale = 200`. Terminal value: `tanh((score_to_move − score_other) / 200)`.
 
-**Value perspective:** The NN value head outputs a value in `[-1, +1]` from the current player's perspective. During backup, the value is negated at each level (Scrabble alternates players). Terminal values use `tanh((score_current - score_opponent) / 200)`, preserving score-differential signal rather than hard ±1.
-
-**VectorizedMCTS** holds N `MCTSTree` instances and batches leaf selection across all trees into a single `[K, OBS_DIM]` inference call per simulation step. This is the mechanism that allows GPU batch inference over many parallel games.
-
----
-
-### MCTSAgent
-
-**Implementation:** `scrabble_bot/mcts.py`
-
-Runs self-play episodes and produces training transitions `(obs, mcts_policy, z)`:
-
-- **`run_episode(inference_fn)`** — one game, sequential MCTS per move
-- **`run_episodes_vectorized(inference_fn, num_episodes)`** — N games in parallel, with a single NN call per simulation step across all active games. Games that finish are replaced until `num_episodes` complete.
-
-The temperature schedule uses `temperature=1.0` for the first 15 plies (sample proportional to visit counts) and `temperature→0` after (argmax), consistent with AlphaZero.
-
-See: [Batched inference for deep RL](https://arxiv.org/abs/1910.06591)
+`MCTSAgent.self_play()` plays games with the search (temperature 1 for the first 15 plies, then greedy) and pushes `(obs, visit distribution, z, n_moves)` into the `ReplayBuffer` when each game ends.
 
 ---
 
@@ -163,14 +149,6 @@ Interface: `push(obs, policy, z, n_moves)`, `push_batch(...)`, `sample(batch_siz
 
 ---
 
-### SelfPlayTrainer
-
-**Implementation:** `scrabble_bot/train.py`
-
-Orchestrates `MCTSAgent` + `ReplayBuffer`. `generate_data(num_episodes)` runs episodes and pushes transitions; `train_step(batch_size)` samples a batch. The caller is responsible for NN loss computation and weight updates — the trainer is framework-agnostic.
-
----
-
 ## Project Status
 
 | Component | Status |
@@ -180,9 +158,10 @@ Orchestrates `MCTSAgent` + `ReplayBuffer`. `generate_data(num_episodes)` runs ep
 | Move generation (backtracking, blanks, OpenMP) | Done |
 | ScrabbleEnv (single game, pybind11 bindings) | Done |
 | VectorizedEnv (N parallel envs, zero-copy buffers) | Done |
-| MCTSTree + VectorizedMCTS | In Progress |
-| MCTSAgent + SelfPlayTrainer | In Progress |
-| ReplayBuffer | In Progress |
+| MCTS (determinized PUCT, VectorizedMCTS) | Done |
+| MCTSAgent self-play | Done |
+| ReplayBuffer | Done |
+| Training loop | Not yet |
 | Neural network (policy + value heads) | Not yet |
 | Full training run | Not yet |
 
@@ -200,32 +179,29 @@ cpp/
     point.hpp           Point struct (row, col)
     env.hpp             ScrabbleEnv — single copyable game state
     vec_env.hpp         VectorizedEnv — N parallel games + numpy buffers
-    mcts.hpp            MCTSNode + MCTSTree
-    vec_mcts.hpp        VectorizedMCTS — batched leaf selection
+    mcts.hpp            Action, MCTSTree, VectorizedMCTS
   src/
     gaddag.cpp
     board.cpp
     move_gen.cpp        Backtracking move generation
     env.cpp
     vec_env.cpp         OpenMP-parallelized step_all()
-    mcts.cpp
-    vec_mcts.cpp
+    mcts.cpp            Determinized PUCT search
   bindings/
     bindings.cpp        pybind11 module (_cpp_ext)
   tests/
-    test_mcts.cpp       Catch2 unit tests
+    test_*.cpp          Catch2 unit tests
 
 scrabble_bot/
   __init__.py           Re-exports from _cpp_ext
-  mcts.py               MCTSAgent (single + vectorized episodes)
-  train.py              SelfPlayTrainer
+  mcts.py               run_search, select_actions, MCTSAgent (self-play)
   vec_env.py            ScrabbleVecEnv wrapper + TestingValuationFunction
   replay_buffer.py      AlphaZero replay buffer
   _cpp_ext.pyi          Pyright type stubs for C++ extension
   tests/                Python integration tests (pytest)
 
 docs/
-  mcts_spec.md          MCTS architecture specification
+  mcts_spec.md          MCTS specification
 
 dictionary/
   nwl_2023.txt          NWL 2023 word list (not in repo)

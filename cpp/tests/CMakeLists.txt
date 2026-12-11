@@ -6,6 +6,7 @@ add_executable(scrabble_tests
     test_move_gen.cpp
     test_env.cpp
     test_regressions.cpp
+    test_mcts.cpp
 )
 
 target_link_libraries(scrabble_tests PRIVATE scrabble_core Catch2::Catch2WithMain)

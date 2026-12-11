@@ -23,6 +23,7 @@ class VectorizedEnv {
   void step_all();
 
   int num_envs() const { return num_envs_; }
+  const ScrabbleEnv& env(int i) const { return envs_.at(i); }
 
   // Public typed buffer members — exposed directly as numpy arrays via pybind11 buffer protocol.
   // Python reads/writes these zero-copy.

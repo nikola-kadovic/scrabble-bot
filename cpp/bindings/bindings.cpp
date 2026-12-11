@@ -6,6 +6,7 @@
 #include "scrabble/env.hpp"
 #include "scrabble/gaddag.hpp"
 #include "scrabble/letter.hpp"
+#include "scrabble/mcts.hpp"
 #include "scrabble/move.hpp"
 #include "scrabble/point.hpp"
 #include "scrabble/vec_env.hpp"
@@ -475,4 +476,81 @@ PYBIND11_MODULE(_cpp_ext, m) {
                                return as_array(s, s.move_scores_,
                                               {s.num_envs(), MAX_MOVES_PER_ENV});
                              });
+
+  // ── MCTS ───────────────────────────────────────────────────────────────────
+  py::class_<MCTSConfig>(m, "MCTSConfig")
+      .def(py::init([](float c_puct, int max_children, float dirichlet_alpha,
+                       float dirichlet_epsilon, float value_scale) {
+             return MCTSConfig{c_puct, max_children, dirichlet_alpha, dirichlet_epsilon,
+                               value_scale};
+           }),
+           py::arg("c_puct") = 1.5f, py::arg("max_children") = 64,
+           py::arg("dirichlet_alpha") = 0.03f, py::arg("dirichlet_epsilon") = 0.25f,
+           py::arg("value_scale") = 200.0f)
+      .def_readwrite("c_puct", &MCTSConfig::c_puct)
+      .def_readwrite("max_children", &MCTSConfig::max_children)
+      .def_readwrite("dirichlet_alpha", &MCTSConfig::dirichlet_alpha)
+      .def_readwrite("dirichlet_epsilon", &MCTSConfig::dirichlet_epsilon)
+      .def_readwrite("value_scale", &MCTSConfig::value_scale);
+
+  py::class_<VectorizedMCTS>(m, "VectorizedMCTS")
+      .def(py::init<int, MCTSConfig, uint32_t>(), py::arg("num_trees"),
+           py::arg("config") = MCTSConfig{}, py::arg("seed") = 0u)
+      .def("set_roots", &VectorizedMCTS::set_roots, py::arg("vec_env"))
+      .def("set_root", &VectorizedMCTS::set_root, py::arg("tree"), py::arg("env"))
+      .def("select_leaves", &VectorizedMCTS::select_leaves,
+           py::call_guard<py::gil_scoped_release>(),
+           "Run one simulation in each tree; returns the number of leaves K to evaluate.")
+      .def(
+          "expand_and_backup",
+          [](VectorizedMCTS& s,
+             const py::array_t<float, py::array::c_style | py::array::forcecast>& logits,
+             const py::array_t<float, py::array::c_style | py::array::forcecast>& values) {
+            const int k = s.num_leaves();
+            if (logits.ndim() != 2 || logits.shape(0) != k ||
+                logits.shape(1) != MAX_MOVES_PER_ENV) {
+              throw std::invalid_argument("logits must have shape [K, MAX_MOVES_PER_ENV]");
+            }
+            if (values.ndim() != 1 || values.shape(0) != k) {
+              throw std::invalid_argument("values must have shape [K]");
+            }
+            s.expand_and_backup(logits.data(), values.data(), k);
+          },
+          py::arg("logits"), py::arg("values"))
+      .def_property_readonly("num_trees", &VectorizedMCTS::num_trees)
+      .def_property_readonly("num_leaves", &VectorizedMCTS::num_leaves)
+      .def_property_readonly("leaf_observations",
+                             [as_array](VectorizedMCTS& s) {
+                               return as_array(s, s.leaf_obs_, {s.num_trees(), OBS_DIM});
+                             })
+      .def_property_readonly("leaf_move_coords",
+                             [as_array](VectorizedMCTS& s) {
+                               return as_array(s, s.leaf_coords_,
+                                               {s.num_trees(), MAX_MOVES_PER_ENV, 4});
+                             })
+      .def_property_readonly("leaf_move_letters",
+                             [as_array](VectorizedMCTS& s) {
+                               return as_array(s, s.leaf_letters_,
+                                               {s.num_trees(), MAX_MOVES_PER_ENV, 7});
+                             })
+      .def_property_readonly("leaf_move_is_blank",
+                             [as_array](VectorizedMCTS& s) {
+                               return as_array(s, s.leaf_is_blank_,
+                                               {s.num_trees(), MAX_MOVES_PER_ENV, 7});
+                             })
+      .def_property_readonly("leaf_move_scores",
+                             [as_array](VectorizedMCTS& s) {
+                               return as_array(s, s.leaf_scores_,
+                                               {s.num_trees(), MAX_MOVES_PER_ENV});
+                             })
+      .def_property_readonly(
+          "leaf_num_moves",
+          [as_array](VectorizedMCTS& s) { return as_array(s, s.leaf_num_moves_, {s.num_trees()}); })
+      .def_property_readonly(
+          "leaf_tree",
+          [as_array](VectorizedMCTS& s) { return as_array(s, s.leaf_tree_, {s.num_trees()}); })
+      .def_property_readonly("root_visits", [as_array](VectorizedMCTS& s) {
+        s.compute_root_visits();
+        return as_array(s, s.root_visits_, {s.num_trees(), MAX_MOVES_PER_ENV});
+      });
 }

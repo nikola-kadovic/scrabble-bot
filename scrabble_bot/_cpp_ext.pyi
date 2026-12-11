@@ -256,3 +256,47 @@ class VectorizedEnv:
     def move_is_blank(self) -> np.ndarray: ...  # [N, MAX_MOVES_PER_ENV, 7] uint8
     @property
     def move_scores(self) -> np.ndarray: ...    # [N, MAX_MOVES_PER_ENV] int16
+
+# ── MCTS ──────────────────────────────────────────────────────────────────────
+
+class MCTSConfig:
+    c_puct: float
+    max_children: int
+    dirichlet_alpha: float
+    dirichlet_epsilon: float
+    value_scale: float
+    def __init__(
+        self,
+        c_puct: float = 1.5,
+        max_children: int = 64,
+        dirichlet_alpha: float = 0.03,
+        dirichlet_epsilon: float = 0.25,
+        value_scale: float = 200.0,
+    ) -> None: ...
+
+class VectorizedMCTS:
+    def __init__(self, num_trees: int, config: MCTSConfig = ..., seed: int = 0) -> None: ...
+    def set_roots(self, vec_env: VectorizedEnv) -> None: ...
+    def set_root(self, tree: int, env: ScrabbleEnv) -> None: ...
+    def select_leaves(self) -> int: ...
+    def expand_and_backup(self, logits: np.ndarray, values: np.ndarray) -> None: ...
+    @property
+    def num_trees(self) -> int: ...
+    @property
+    def num_leaves(self) -> int: ...
+    @property
+    def leaf_observations(self) -> np.ndarray: ...  # [N, OBS_DIM] float32
+    @property
+    def leaf_move_coords(self) -> np.ndarray: ...  # [N, MAX_MOVES_PER_ENV, 4] int8
+    @property
+    def leaf_move_letters(self) -> np.ndarray: ...  # [N, MAX_MOVES_PER_ENV, 7] uint8
+    @property
+    def leaf_move_is_blank(self) -> np.ndarray: ...  # [N, MAX_MOVES_PER_ENV, 7] uint8
+    @property
+    def leaf_move_scores(self) -> np.ndarray: ...  # [N, MAX_MOVES_PER_ENV] int16
+    @property
+    def leaf_num_moves(self) -> np.ndarray: ...  # [N] int32
+    @property
+    def leaf_tree(self) -> np.ndarray: ...  # [N] int32
+    @property
+    def root_visits(self) -> np.ndarray: ...  # [N, MAX_MOVES_PER_ENV] float32

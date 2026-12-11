@@ -5,6 +5,7 @@ add_library(scrabble_core STATIC
     src/move_gen.cpp
     src/env.cpp
     src/vec_env.cpp
+    src/mcts.cpp
 )
 
 target_include_directories(scrabble_core PUBLIC include)

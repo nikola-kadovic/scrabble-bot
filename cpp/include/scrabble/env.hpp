@@ -60,6 +60,31 @@ class ScrabbleEnv {
   // Throws std::out_of_range for a negative action_idx.
   StepResult step(int action_idx);
 
+  // Play a move given by its content. The move must be legal on the board, and the
+  // current player's rack must hold its new tiles. Used by tree search.
+  StepResult step_move(const Move& move);
+  StepResult step_pass();
+
+  // The regular moves of the current position (pass not included), in the same
+  // order as get_valid_moves() and step().
+  const std::vector<Move>& valid_moves() const {
+    ensure_moves_valid();
+    return cached_moves_;
+  }
+
+  // Free the move cache (for example before the state is copied many times).
+  void drop_move_cache() {
+    cached_moves_.clear();
+    cached_moves_.shrink_to_fit();
+    moves_dirty_ = true;
+  }
+
+  // Determinization: sample again what `perspective` cannot see. The opponent's
+  // rack and the bag form one pool of unseen tiles; the pool is sorted (so the
+  // result depends only on its contents), shuffled with rng, and dealt back:
+  // a new opponent rack of the same size, and the rest as the bag.
+  void determinize(int perspective, std::mt19937& rng);
+
   // Accessors (for tests and Python bindings)
   bool done() const { return done_; }
   int current_player() const { return current_player_; }
@@ -73,6 +98,9 @@ class ScrabbleEnv {
     racks_[player] = std::move(rack);
     moves_dirty_ = true;
   }
+
+  // Test/debug hook: replace the bag (the last tile is drawn first). At most 100 tiles.
+  void set_bag(const std::vector<Letter>& tiles);
   int bag_remaining() const { return bag_end_; }
 
  private:
