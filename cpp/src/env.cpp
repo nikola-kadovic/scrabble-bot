@@ -191,14 +191,27 @@ ScrabbleEnv::StepResult ScrabbleEnv::step(int action_idx) {
   return step_move(cached_moves_[action_idx]);
 }
 
+int ScrabbleEnv::rack_value(int player) const {
+  int value = 0;
+  for (Letter l : racks_[player]) value += get_letter_score(l);  // a blank is worth 0
+  return value;
+}
+
 ScrabbleEnv::StepResult ScrabbleEnv::step_pass() {
   consecutive_passes_++;
+  int score_change = 0;
   if (consecutive_passes_ >= 6) {
     done_ = true;
+    // Game ends after six scoreless turns: each player loses their own rack value.
+    const std::array<int, 2> penalty = {rack_value(0), rack_value(1)};
+    scores_[0] -= penalty[0];
+    scores_[1] -= penalty[1];
+    score_change = -penalty[current_player_];
   }
+  const float reward = static_cast<float>(score_change) / 500.0f;
   current_player_ = 1 - current_player_;
   moves_dirty_ = true;
-  return {0.0f, done_};
+  return {reward, done_};
 }
 
 ScrabbleEnv::StepResult ScrabbleEnv::step_move(const Move& move) {
@@ -224,7 +237,6 @@ ScrabbleEnv::StepResult ScrabbleEnv::step_move(const Move& move) {
   // Place the move and update score
   int score_gained = board_.place_word(move);
   scores_[current_player_] += score_gained;
-  float reward = static_cast<float>(score_gained) / 500.0f;
 
   // Remove consumed tiles from rack
   auto& rack = racks_[current_player_];
@@ -237,10 +249,17 @@ ScrabbleEnv::StepResult ScrabbleEnv::step_move(const Move& move) {
   int to_draw = std::min(7 - static_cast<int>(rack.size()), bag_end_);
   draw_tiles(current_player_, to_draw);
 
-  // Game over when a player empties their rack and the bag is empty
+  // Game over when a player empties their rack and the bag is empty. The player
+  // who goes out gets the opponent's rack value; the opponent loses it.
   if (rack.empty() && bag_end_ == 0) {
     done_ = true;
+    const int opp = 1 - current_player_;
+    const int penalty = rack_value(opp);
+    scores_[current_player_] += penalty;
+    scores_[opp] -= penalty;
+    score_gained += penalty;
   }
+  const float reward = static_cast<float>(score_gained) / 500.0f;
 
   // Switch player and invalidate move cache
   current_player_ = 1 - current_player_;

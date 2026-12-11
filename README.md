@@ -87,6 +87,8 @@ A complete, copyable game state: board, both players' racks, scores, tile bag, a
 
 Interface: `reset()`, `step(action_idx)`, `get_valid_moves(...)`, `fill_observation(float*)`, `done`, `current_player`, `player_scores`.
 
+**End of game** (official rules): the game ends when a player goes out (empties the rack while the bag is empty) or after six passes in a row. A player who goes out gets the value of the opponent's rack, and the opponent loses the same amount. After six passes, each player loses the value of their own rack. A blank is worth 0. The step reward is the mover's own score change / 500, penalty included. `VectorizedEnv.final_scores` keeps the final scores of a finished game, because the env starts a new game at once.
+
 ---
 
 ### VectorizedEnv

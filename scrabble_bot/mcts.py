@@ -30,7 +30,6 @@ InferenceFn = Callable[..., tuple[np.ndarray, np.ndarray]]
 
 # Observation metadata (see ScrabbleEnv::fill_observation).
 _META = 6102
-_SCORE_NORM = 500.0
 
 
 def run_search(
@@ -100,7 +99,8 @@ class MCTSAgent:
     Each step searches every game, plays one move in every game, and stores
     (obs, visit distribution, n_moves) for the player to move. When a game ends,
     every stored position of that game gets its value target
-    z = tanh((own final score - opponent final score) / value_scale)
+    z = tanh((own final score - opponent final score) / value_scale),
+    with the end-of-game rack penalties in the final scores.
     and is pushed into the replay buffer.
     """
 
@@ -155,12 +155,9 @@ class MCTSAgent:
 
         finished = 0
         for i in np.flatnonzero(env.dones):
-            # The env has already reset; rebuild the final scores from the last
-            # observation and the reward of the last move.
-            scores = obs[i, _META:_META + 2] * _SCORE_NORM
-            mover = int(round(obs[i, _META + 2]))
-            scores[mover] += env.rewards[i] * _SCORE_NORM
-            scores = np.round(scores)
+            # Final scores, end-of-game rack penalties included (the env has
+            # already started a new game).
+            scores = env.final_scores[i].astype(np.float64)
             for o, policy, n, player in self._history[i]:
                 z = float(np.tanh((scores[player] - scores[1 - player]) / self.config.value_scale))
                 self.replay_buffer.push(o, policy, z, n)

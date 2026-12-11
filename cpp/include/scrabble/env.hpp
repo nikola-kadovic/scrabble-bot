@@ -22,6 +22,7 @@ constexpr int MAX_REGULAR_MOVES = MAX_MOVES_PER_ENV - 1;
 // Single Scrabble game environment. Copyable (Board is a value type) for MCTS cloning.
 class ScrabbleEnv {
  public:
+  // reward = the mover's own score change / 500, end-of-game rack penalty included.
   struct StepResult {
     float reward;
     bool done;
@@ -119,6 +120,7 @@ class ScrabbleEnv {
   mutable std::vector<Move> cached_moves_;
   mutable bool moves_dirty_{true};
 
+  int rack_value(int player) const;  // sum of tile values; a blank is 0
   void init_bag();
   void draw_tiles(int player, int count);
   void ensure_moves_valid() const;

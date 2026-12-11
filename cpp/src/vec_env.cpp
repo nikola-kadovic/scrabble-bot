@@ -26,6 +26,7 @@ VectorizedEnv::VectorizedEnv(const std::shared_ptr<Gaddag>& dict, int num_envs, 
   reward_buf_.assign(num_envs, 0.0f);
   done_buf_.assign(num_envs, 0u);
   num_moves_buf_.assign(num_envs, 0);
+  final_score_buf_.assign(static_cast<size_t>(num_envs) * 2, 0);
 
   const size_t env_moves = static_cast<size_t>(num_envs) * MAX_MOVES_PER_ENV;
   move_coords_.assign(env_moves * 4, 0);
@@ -61,7 +62,12 @@ void VectorizedEnv::step_all() {
     auto r = envs_[i].step(action_buf_[i]);
     reward_buf_[i] = r.reward;
     done_buf_[i]   = r.done ? 1u : 0u;
-    if (r.done) envs_[i].reset();
+    if (r.done) {
+      // Keep the final scores (rack penalties included) before the reset.
+      final_score_buf_[static_cast<size_t>(i) * 2 + 0] = envs_[i].player_scores()[0];
+      final_score_buf_[static_cast<size_t>(i) * 2 + 1] = envs_[i].player_scores()[1];
+      envs_[i].reset();
+    }
 
     envs_[i].fill_observation(obs_buf_.data() + static_cast<size_t>(i) * OBS_DIM);
 

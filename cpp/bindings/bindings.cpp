@@ -429,32 +429,29 @@ PYBIND11_MODULE(_cpp_ext, m) {
   };
 
   py::class_<VectorizedEnv>(m, "VectorizedEnv")
-      .def(py::init<const std::shared_ptr<Gaddag>&, int, uint32_t>(),
-           py::arg("dict"), py::arg("num_envs"), py::arg("seed") = 0u)
+      .def(py::init<const std::shared_ptr<Gaddag>&, int, uint32_t>(), py::arg("dict"),
+           py::arg("num_envs"), py::arg("seed") = 0u)
       .def("reset_all", &VectorizedEnv::reset_all)
-      .def("step_all", &VectorizedEnv::step_all,
-           py::call_guard<py::gil_scoped_release>())
+      .def("step_all", &VectorizedEnv::step_all, py::call_guard<py::gil_scoped_release>())
       .def_property_readonly("num_envs", &VectorizedEnv::num_envs)
-      .def_property_readonly("observations",
+      .def_property_readonly(
+          "observations",
+          [as_array](VectorizedEnv& s) { return as_array(s, s.obs_buf_, {s.num_envs(), OBS_DIM}); })
+      .def_property_readonly(
+          "actions",
+          [as_array](VectorizedEnv& s) { return as_array(s, s.action_buf_, {s.num_envs()}); })
+      .def_property_readonly(
+          "rewards",
+          [as_array](VectorizedEnv& s) { return as_array(s, s.reward_buf_, {s.num_envs()}); })
+      .def_property_readonly(
+          "dones",
+          [as_array](VectorizedEnv& s) { return as_array(s, s.done_buf_, {s.num_envs()}); })
+      .def_property_readonly(
+          "num_moves",
+          [as_array](VectorizedEnv& s) { return as_array(s, s.num_moves_buf_, {s.num_envs()}); })
+      .def_property_readonly("final_scores",
                              [as_array](VectorizedEnv& s) {
-                               return as_array(s, s.obs_buf_,
-                                              {s.num_envs(), OBS_DIM});
-                             })
-      .def_property_readonly("actions",
-                             [as_array](VectorizedEnv& s) {
-                               return as_array(s, s.action_buf_, {s.num_envs()});
-                             })
-      .def_property_readonly("rewards",
-                             [as_array](VectorizedEnv& s) {
-                               return as_array(s, s.reward_buf_, {s.num_envs()});
-                             })
-      .def_property_readonly("dones",
-                             [as_array](VectorizedEnv& s) {
-                               return as_array(s, s.done_buf_, {s.num_envs()});
-                             })
-      .def_property_readonly("num_moves",
-                             [as_array](VectorizedEnv& s) {
-                               return as_array(s, s.num_moves_buf_, {s.num_envs()});
+                               return as_array(s, s.final_score_buf_, {s.num_envs(), 2});
                              })
       .def_property_readonly("move_coords",
                              [as_array](VectorizedEnv& s) {
@@ -471,11 +468,9 @@ PYBIND11_MODULE(_cpp_ext, m) {
                                return as_array(s, s.move_is_blank_,
                                               {s.num_envs(), MAX_MOVES_PER_ENV, 7});
                              })
-      .def_property_readonly("move_scores",
-                             [as_array](VectorizedEnv& s) {
-                               return as_array(s, s.move_scores_,
-                                              {s.num_envs(), MAX_MOVES_PER_ENV});
-                             });
+      .def_property_readonly("move_scores", [as_array](VectorizedEnv& s) {
+        return as_array(s, s.move_scores_, {s.num_envs(), MAX_MOVES_PER_ENV});
+      });
 
   // ── MCTS ───────────────────────────────────────────────────────────────────
   py::class_<MCTSConfig>(m, "MCTSConfig")

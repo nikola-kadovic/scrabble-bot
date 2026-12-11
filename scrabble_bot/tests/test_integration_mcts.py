@@ -86,11 +86,19 @@ def test_self_play_pushes_finished_games():
     assert agent.self_play(1) == N
     assert len(agent_buffer) == 6 * N
 
-    batch = agent_buffer.sample(6 * N)
-    np.testing.assert_allclose(batch["mcts_policy"].sum(axis=1), 1.0)
-    assert np.all(batch["mcts_policy"][:, 0] == 1.0)  # pass is the only move
-    np.testing.assert_array_equal(batch["n_moves"], 1)
-    np.testing.assert_array_equal(batch["value_target"], 0.0)  # 0-0 draw
+    policy = agent_buffer.mcts_policy[: 6 * N]
+    np.testing.assert_allclose(policy.sum(axis=1), 1.0)
+    assert np.all(policy[:, 0] == 1.0)  # pass is the only move
+    np.testing.assert_array_equal(agent_buffer.n_moves[: 6 * N], 1)
+
+    # After six passes each player loses their own rack value; z uses those
+    # final scores. Positions alternate player 0, player 1, ...
+    final = agent.vec_env.final_scores
+    assert np.all(final <= 0) and np.any(final < 0)
+    z = agent_buffer.value_target[: 6 * N].reshape(N, 6)
+    for i in range(N):
+        z0 = np.tanh((final[i, 0] - final[i, 1]) / 200.0)
+        np.testing.assert_allclose(z[i], [z0, -z0] * 3, rtol=1e-6)
 
 
 def test_self_play_real_moves():

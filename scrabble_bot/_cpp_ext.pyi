@@ -256,6 +256,8 @@ class VectorizedEnv:
     def move_is_blank(self) -> np.ndarray: ...  # [N, MAX_MOVES_PER_ENV, 7] uint8
     @property
     def move_scores(self) -> np.ndarray: ...    # [N, MAX_MOVES_PER_ENV] int16
+    @property
+    def final_scores(self) -> np.ndarray: ...  # [N, 2] int32, valid where dones == 1
 
 # ── MCTS ──────────────────────────────────────────────────────────────────────
 

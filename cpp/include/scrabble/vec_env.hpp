@@ -32,6 +32,7 @@ class VectorizedEnv {
   std::vector<float>   reward_buf_;     // [N]
   std::vector<uint8_t> done_buf_;       // [N]               0 or 1
   std::vector<int32_t> num_moves_buf_;  // [N]
+  std::vector<int32_t> final_score_buf_;  // [N × 2]  final scores; valid where done_buf_ == 1
 
   std::vector<int8_t>  move_coords_;    // [N × MAX_MOVES_PER_ENV × 4]   start_r,c end_r,c
   std::vector<uint8_t> move_letters_;   // [N × MAX_MOVES_PER_ENV × 7]   26=unused slot

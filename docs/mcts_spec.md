@@ -127,7 +127,8 @@ leaf. For each node on the path, add `+v` to `value_sum` when the player who
 played the node's action is the leaf player, else `−v`. Add 1 to `visits`.
 
 **Terminal value.** `tanh((score_to_move − score_other) / 200)`, from the view
-of the player to move at the terminal state.
+of the player to move at the terminal state. The scores include the end-of-game
+rack penalty (see `ScrabbleEnv`).
 
 ## 5. Batching (`VectorizedMCTS`)
 
@@ -186,5 +187,3 @@ The first `select_leaves()` after `set_roots()` evaluates the roots.
 - **Unvisited children** have Q = 0.
 - **Move cut.** Only the 4,095 highest-scoring moves of a position can be
   searched (the environment cut).
-- **End of game.** The engine does not yet subtract the points of the tiles left
-  on the racks, so terminal values near the end of the game are slightly wrong.
