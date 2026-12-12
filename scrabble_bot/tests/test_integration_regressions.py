@@ -10,6 +10,8 @@ from scrabble_bot._cpp_ext import (
     MAX_MOVES_PER_ENV,
     OBS_BLANK_OFFSET,
     OBS_DIM,
+    OBS_PUBLIC_DIM,
+    OBS_PUBLIC_OFFSET,
     Board,
     Gaddag,
     Letter,
@@ -99,8 +101,9 @@ def test_observation_has_blank_plane():
     env = VectorizedEnv(gaddag(["AT", "TA"]), 2, 0)
     env.reset_all()
     assert env.observations.shape == (2, OBS_DIM)
-    assert OBS_DIM == OBS_BLANK_OFFSET + 225
-    assert np.all(env.observations[:, OBS_BLANK_OFFSET:] == 0.0)
+    assert OBS_PUBLIC_OFFSET == OBS_BLANK_OFFSET + 225
+    assert OBS_DIM == OBS_PUBLIC_OFFSET + OBS_PUBLIC_DIM
+    assert np.all(env.observations[:, OBS_BLANK_OFFSET:OBS_PUBLIC_OFFSET] == 0.0)
 
 
 def test_negative_action_is_rejected():

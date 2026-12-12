@@ -111,7 +111,19 @@ PYBIND11_MODULE(_cpp_ext, m) {
       .def_readwrite("letters", &Move::letters)
       .def_readwrite("is_blank", &Move::is_blank)
       .def_readwrite("score", &Move::score)
+      .def_property_readonly("is_pass", &Move::is_pass)
+      .def_property_readonly("is_exchange", &Move::is_exchange)
+      .def_property_readonly("is_placement", &Move::is_placement)
+      .def_static("pass_move", &Move::pass)
+      .def_static("exchange", &Move::exchange, py::arg("tiles"))
       .def("__repr__", [](const Move& mv) {
+        if (mv.is_pass()) return std::string("Move(pass)");
+        if (mv.is_exchange()) {
+          std::string t;
+          for (Letter l : mv.letters)
+            t += l == Letter::BLANK ? '?' : static_cast<char>('A' + static_cast<int>(l));
+          return "Move(exchange=" + t + ")";
+        }
         return "Move(start=(" + std::to_string(mv.start.row) + "," + std::to_string(mv.start.col) +
                "), end=(" + std::to_string(mv.end.row) + "," + std::to_string(mv.end.col) +
                "), score=" + std::to_string(mv.score) + ")";
@@ -381,6 +393,15 @@ PYBIND11_MODULE(_cpp_ext, m) {
   m.attr("OBS_DIM") = OBS_DIM;
   m.attr("MAX_MOVES_PER_ENV") = MAX_MOVES_PER_ENV;
   m.attr("OBS_BLANK_OFFSET") = OBS_BLANK_OFFSET;
+  m.attr("OBS_PUBLIC_OFFSET") = OBS_PUBLIC_OFFSET;
+  m.attr("OBS_PUBLIC_DIM") = OBS_PUBLIC_DIM;
+  m.attr("MIN_BAG_FOR_EXCHANGE") = MIN_BAG_FOR_EXCHANGE;
+
+  py::enum_<LastAction>(m, "LastAction")
+      .value("NONE", LastAction::NONE)
+      .value("PLACEMENT", LastAction::PLACEMENT)
+      .value("EXCHANGE", LastAction::EXCHANGE)
+      .value("PASS", LastAction::PASS);
 
   // ── ScrabbleEnv ────────────────────────────────────────────────────────────
   py::class_<ScrabbleEnv::StepResult>(m, "StepResult")
@@ -396,6 +417,19 @@ PYBIND11_MODULE(_cpp_ext, m) {
       .def(py::init<const ScrabbleEnv&>())  // copy constructor — for MCTS node cloning
       .def("reset", &ScrabbleEnv::reset)
       .def("step", &ScrabbleEnv::step, py::arg("action_idx"))
+      .def("play", &ScrabbleEnv::play, py::arg("move"),
+           "Play a placement, an exchange or a pass given by its content.")
+      .def("step_exchange", &ScrabbleEnv::step_exchange, py::arg("tiles"))
+      .def("last_action", &ScrabbleEnv::last_action, py::arg("player"))
+      .def("last_action_tiles", &ScrabbleEnv::last_action_tiles, py::arg("player"))
+      .def("unseen_counts", &ScrabbleEnv::unseen_counts, py::arg("player"),
+           "Tiles that `player` cannot see (bag + opponent rack), per Letter (27 entries).")
+      .def("observation",
+           [](const ScrabbleEnv& e) {
+             py::array_t<float> a(OBS_DIM);
+             e.fill_observation(a.mutable_data());
+             return a;
+           })
       .def("get_valid_moves", &ScrabbleEnv::get_all_valid_moves_py,
            "Returns list of Move objects (including pass sentinel as last element).")
       .def_property_readonly("done", &ScrabbleEnv::done)

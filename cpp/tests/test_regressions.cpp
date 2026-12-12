@@ -332,6 +332,7 @@ TEST_CASE("Regression: env reward equals move score when blanks are on the board
   moves = env.get_all_valid_moves_py();
   REQUIRE(moves.size() > 1);
   for (int i = 0; i + 1 < static_cast<int>(moves.size()); i++) {
+    if (!moves[i].is_placement()) continue;  // exchanges score 0 and are tested elsewhere
     ScrabbleEnv copy = env;
     CHECK(moves[i].score == reference_score(env.board(), moves[i]));
     auto r2 = copy.step(i);
@@ -413,12 +414,18 @@ TEST_CASE("Regression: pass slot passes when there are more than 4095 moves", "[
   CHECK(static_cast<int>(py_moves.size()) == count);
   CHECK(py_moves.back().start.row == -1);
 
-  // The kept moves are the highest-scoring ones.
+  // Placements come first, then the 5 exchanges of {?, ?, A}, then the pass.
+  constexpr int EXCHANGES = 5;  // {?}, {??}, {A}, {?A}, {??A}
+  const int placements = pass - EXCHANGES;
+  for (int i = 0; i < placements; i++) CHECK(coords[i * 4] >= 0);
+  for (int i = placements; i < pass; i++) CHECK(coords[i * 4] == Move::EXCHANGE_ROW);
+
+  // The kept placements are the highest-scoring ones.
   auto all = Board(g).get_all_valid_moves(env.rack(0));
   std::vector<int> all_scores;
   for (const auto& m : all) all_scores.push_back(m.score);
   std::sort(all_scores.rbegin(), all_scores.rend());
-  for (int i = 0; i < pass; i++) CHECK(scores[i] >= all_scores[pass - 1]);
+  for (int i = 0; i < placements; i++) CHECK(scores[i] >= all_scores[placements - 1]);
 
   env.step(pass);
   CHECK(env.consecutive_passes() == 1);

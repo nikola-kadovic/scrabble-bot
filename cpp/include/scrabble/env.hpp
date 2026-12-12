@@ -14,7 +14,18 @@
 namespace scrabble {
 
 constexpr int OBS_BLANK_OFFSET = 6106;
-constexpr int OBS_DIM = OBS_BLANK_OFFSET + 15 * 15;
+// Public information block (see fill_observation).
+constexpr int OBS_PUBLIC_OFFSET = OBS_BLANK_OFFSET + 15 * 15;  // 6331
+constexpr int OBS_PUBLIC_DIM = 37;
+constexpr int OBS_DIM = OBS_PUBLIC_OFFSET + OBS_PUBLIC_DIM;  // 6368
+
+// An exchange is allowed only when the bag holds at least this many tiles.
+constexpr int MIN_BAG_FOR_EXCHANGE = 7;
+// Six scoreless turns in a row (passes and exchanges) end the game.
+constexpr int MAX_SCORELESS_TURNS = 6;
+
+// The last action of a player, as the other player sees it.
+enum class LastAction : uint8_t { NONE = 0, PLACEMENT, EXCHANGE, PASS };
 constexpr int MAX_MOVES_PER_ENV = 4096;
 // Regular moves kept per position; the last buffer slot is always the pass move.
 constexpr int MAX_REGULAR_MOVES = MAX_MOVES_PER_ENV - 1;
@@ -35,16 +46,29 @@ class ScrabbleEnv {
   // Reset to a fresh game (re-shuffles bag, draws new racks, clears board).
   void reset();
 
-  // Write OBS_DIM floats to buf:
-  //   [0..6074]   board 15×15×27 one-hot  (ch26 == empty)
+  // Write OBS_DIM floats to buf. Everything is public information, or the rack of
+  // the player to move; the opponent's rack and the bag order are never in it.
+  //   [0..6074]    board 15×15×27 one-hot  (ch26 == empty)
   //   [6075..6101] rack 27 floats          (count/7.0 per letter)
-  //   [6102..6105] metadata               (score0/500, score1/500, player, passes/6)
+  //   [6102..6105] metadata                (score0/500, score1/500, player, scoreless/6)
   //   [6106..6330] blank plane 15×15       (1.0 where the tile is a blank)
+  //   [6331..6367] public information, from the view of the player to move:
+  //     +0..26  unseen tiles (bag + opponent rack) per letter, count/12 (26 = blank)
+  //     +27     bag size / 86
+  //     +28     opponent rack size / 7
+  //     +29     1.0 if an exchange is allowed (bag >= 7)
+  //     +30     own score / 500
+  //     +31     opponent score / 500
+  //     +32..35 opponent's last action one-hot: none, placement, exchange, pass
+  //     +36     tiles in the opponent's last placement or exchange / 7
   void fill_observation(float* buf) const noexcept;
 
-  // Write move data into pre-allocated caller-owned arrays.
-  // At most MAX_REGULAR_MOVES regular moves are kept (the highest-scoring ones);
-  // the pass move is always last: coords=(-1,-1,-1,-1), letters=26-filled, score=0.
+  // Write move data into pre-allocated caller-owned arrays, in this order:
+  //  - placements: the highest-scoring ones, so that all entries fit in MAX_MOVES_PER_ENV;
+  //  - exchanges (when the bag holds >= 7 tiles): one per distinct set of rack tiles;
+  //    coords=(-2,-2,-2,-2), letters = the tiles given back (26 with is_blank=1 for a
+  //    blank), score 0;
+  //  - the pass move, always last: coords=(-1,-1,-1,-1), letters=26-filled, score=0.
   // Returns number of entries written (including pass). Index i < count - 1 in the
   // buffer is the same move as step(i), and step(count - 1) passes.
   // Throws std::invalid_argument if max_n is too small to hold every entry.
@@ -61,13 +85,18 @@ class ScrabbleEnv {
   // Throws std::out_of_range for a negative action_idx.
   StepResult step(int action_idx);
 
-  // Play a move given by its content. The move must be legal on the board, and the
-  // current player's rack must hold its new tiles. Used by tree search.
+  // Play any move (placement, exchange or pass) given by its content. Used by tree search.
+  StepResult play(const Move& move);
+
+  // Placement: legal on the board, and the rack holds its new tiles.
   StepResult step_move(const Move& move);
+  // Exchange: give back `tiles` (from the rack), draw as many, shuffle them into the bag.
+  // Throws std::logic_error when the bag holds fewer than MIN_BAG_FOR_EXCHANGE tiles.
+  StepResult step_exchange(const std::vector<Letter>& tiles);
   StepResult step_pass();
 
-  // The regular moves of the current position (pass not included), in the same
-  // order as get_valid_moves() and step().
+  // The regular moves of the current position (placements then exchanges; pass not
+  // included), in the same order as get_valid_moves() and step().
   const std::vector<Move>& valid_moves() const {
     ensure_moves_valid();
     return cached_moves_;
@@ -83,13 +112,19 @@ class ScrabbleEnv {
   // Determinization: sample again what `perspective` cannot see. The opponent's
   // rack and the bag form one pool of unseen tiles; the pool is sorted (so the
   // result depends only on its contents), shuffled with rng, and dealt back:
-  // a new opponent rack of the same size, and the rest as the bag.
+  // a new opponent rack of the same size, and the rest as the bag. The env's own
+  // random generator (used when an exchange shuffles the bag) is seeded from rng.
   void determinize(int perspective, std::mt19937& rng);
 
   // Accessors (for tests and Python bindings)
   bool done() const { return done_; }
   int current_player() const { return current_player_; }
+  // Scoreless turns in a row (passes and exchanges).
   int consecutive_passes() const { return consecutive_passes_; }
+  LastAction last_action(int player) const { return last_action_[player]; }
+  int last_action_tiles(int player) const { return last_action_tiles_[player]; }
+  // Tiles that `player` cannot see (the bag and the opponent's rack), per Letter.
+  std::array<int, 27> unseen_counts(int player) const;
   const std::array<int, 2>& player_scores() const { return scores_; }
   const std::vector<Letter>& rack(int player) const { return racks_[player]; }
   const Board& board() const { return board_; }
@@ -116,11 +151,15 @@ class ScrabbleEnv {
   std::array<int, 2> scores_{0, 0};
   bool done_{false};
   int consecutive_passes_{0};
+  std::array<LastAction, 2> last_action_{LastAction::NONE, LastAction::NONE};
+  std::array<int, 2> last_action_tiles_{0, 0};
 
   mutable std::vector<Move> cached_moves_;
   mutable bool moves_dirty_{true};
 
   int rack_value(int player) const;  // sum of tile values; a blank is 0
+  StepResult scoreless_turn();       // after a pass or an exchange
+  void add_exchange_moves(std::vector<Move>& moves) const;
   void init_bag();
   void draw_tiles(int player, int count);
   void ensure_moves_valid() const;

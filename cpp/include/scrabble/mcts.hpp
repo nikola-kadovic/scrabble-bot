@@ -24,8 +24,8 @@ struct MCTSConfig {
   float value_scale = 200.0f;       // terminal value = tanh(score difference / value_scale)
 };
 
-// A move identified by its content (16 bytes). Rebuild the full Move with
-// move_from_action() on the board where the action is played.
+// A move identified by its content (16 bytes): a placement, an exchange or a pass.
+// Rebuild the full Move with move_from_action() on the board where it is played.
 struct Action {
   int8_t row = -1;
   int8_t col = -1;
@@ -34,7 +34,7 @@ struct Action {
   uint8_t num_new = 0;     // tiles played from the rack
   uint8_t blank_mask = 0;  // bit i: tiles[i] was played from a blank
   uint8_t is_pass = 1;
-  uint8_t unused = 0;
+  uint8_t is_exchange = 0;        // tiles[0..num_new) are the rack tiles given back
   std::array<Letter, 7> tiles{};  // new tiles in board order (the letter they show)
   Letter pad = Letter::BLANK;
 

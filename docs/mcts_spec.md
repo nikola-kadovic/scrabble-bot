@@ -53,6 +53,7 @@ different sample, because the racks are different.)
 | `tiles[7]` | the new tiles in board order, as the letter they show |
 | `blank_mask` | bit `i` set: `tiles[i]` was played from a blank |
 | `is_pass` | the pass move |
+| `is_exchange` | an exchange: `tiles[0..num_new)` are the rack tiles given back (`BLANK` for a blank); the board fields are not used |
 
 Two actions are equal when all fields are equal.
 
@@ -80,7 +81,14 @@ Nodes live in one `std::vector<Node>` for each tree. A node is about 48 bytes.
 Along a path, the board is the same in every sample; only the racks change. So a
 child that is already in the tree is legal in this sample when the current rack
 holds the tiles that its action needs (a blank for each bit in `blank_mask`).
-The pass is always legal. No move generation is needed for this check.
+An exchange is legal when the rack holds the tiles it gives back. The bag size is
+public, so it is the same in every sample at a node: when an exchange was legal
+there in one sample, the bag holds at least 7 tiles in all of them. The pass is
+always legal. No move generation is needed for this check.
+
+An exchange puts tiles back into the bag and shuffles it. `determinize()` seeds the
+environment's own random generator from the sample's generator, so the draws after
+an exchange are also a fresh sample, not a fixed hidden order.
 
 ## 4. One simulation
 

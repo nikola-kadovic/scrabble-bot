@@ -70,7 +70,7 @@ def test_select_actions():
 
 def test_self_play_pushes_finished_games():
     # No word can be played (it needs more Q/Z tiles than the bag has), so every
-    # game is six passes and then ends.
+    # game is six scoreless turns (exchanges and passes) and then ends.
     agent_buffer = ReplayBuffer(capacity=100)
     N = 3
     agent = MCTSAgent(
@@ -88,10 +88,14 @@ def test_self_play_pushes_finished_games():
 
     policy = agent_buffer.mcts_policy[: 6 * N]
     np.testing.assert_allclose(policy.sum(axis=1), 1.0)
-    assert np.all(policy[:, 0] == 1.0)  # pass is the only move
-    np.testing.assert_array_equal(agent_buffer.n_moves[: 6 * N], 1)
+    # The bag is full, so every position offers exchanges plus the pass, and the
+    # policy has no mass past the legal moves.
+    n_moves = agent_buffer.n_moves[: 6 * N]
+    assert np.all(n_moves > 1)
+    for row, n in zip(policy, n_moves):
+        assert np.all(row[n:] == 0.0)
 
-    # After six passes each player loses their own rack value; z uses those
+    # After six scoreless turns each player loses their own rack value; z uses those
     # final scores. Positions alternate player 0, player 1, ...
     final = agent.vec_env.final_scores
     assert np.all(final <= 0) and np.any(final < 0)

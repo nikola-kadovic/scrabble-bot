@@ -87,7 +87,9 @@ A complete, copyable game state: board, both players' racks, scores, tile bag, a
 
 Interface: `reset()`, `step(action_idx)`, `get_valid_moves(...)`, `fill_observation(float*)`, `done`, `current_player`, `player_scores`.
 
-**End of game** (official rules): the game ends when a player goes out (empties the rack while the bag is empty) or after six passes in a row. A player who goes out gets the value of the opponent's rack, and the opponent loses the same amount. After six passes, each player loses the value of their own rack. A blank is worth 0. The step reward is the mover's own score change / 500, penalty included. `VectorizedEnv.final_scores` keeps the final scores of a finished game, because the env starts a new game at once.
+**Moves:** a placement, an **exchange** or a pass. An exchange is legal when the bag holds at least 7 tiles: the player gives back 1 to 7 rack tiles, draws as many, and the given-back tiles are shuffled into the bag. It scores 0. Passes and exchanges are both *scoreless turns*.
+
+**End of game** (official rules): the game ends when a player goes out (empties the rack while the bag is empty) or after six scoreless turns in a row (passes and exchanges). A player who goes out gets the value of the opponent's rack, and the opponent loses the same amount. After six scoreless turns, each player loses the value of their own rack. A blank is worth 0. The step reward is the mover's own score change / 500, penalty included. `VectorizedEnv.final_scores` keeps the final scores of a finished game, because the env starts a new game at once.
 
 ---
 
@@ -98,17 +100,24 @@ Interface: `reset()`, `step(action_idx)`, `get_valid_moves(...)`, `fill_observat
 Runs N independent game environments in parallel and exposes zero-copy numpy buffers for use with GPU inference. All buffer writes go directly into pre-allocated arrays; no Python-side copies needed.
 
 Key constants (also exported to Python):
-- `OBS_DIM = 6331` — observation vector size per environment
+- `OBS_DIM = 6368` — observation vector size per environment
 - `OBS_BLANK_OFFSET = 6106` — start of the blank-tile plane
+- `OBS_PUBLIC_OFFSET = 6331`, `OBS_PUBLIC_DIM = 37` — the public-information block
 - `MAX_MOVES_PER_ENV = 4096` — maximum valid moves per position
 
-**Observation layout** (6331 floats):
+**Observation layout** (6368 floats). It holds only what a real player can know: the board, the player's own rack and public information. The opponent's rack and the bag order are never in it.
 - `[0..6074]` — 15×15×27 one-hot board encoding (indices 0–25 = A–Z, 26 = empty)
 - `[6075..6101]` — current player's rack (27 floats, normalized by 1/7)
-- `[6102..6105]` — metadata: `score0/500`, `score1/500`, `current_player`, `passes/6`
+- `[6102..6105]` — metadata: `score0/500`, `score1/500`, `current_player`, `scoreless turns/6`
 - `[6106..6330]` — 15×15 blank plane (1.0 where the tile on that square is a blank)
+- `[6331..6367]` — public information, from the view of the player to move:
+  - `+0..26` unseen tiles (bag + opponent rack) per letter, `count/12` (index 26 = blank). This is the full tile set minus the board minus the player's own rack.
+  - `+27` bag size / 86; `+28` opponent rack size / 7; `+29` 1.0 if an exchange is allowed
+  - `+30` own score / 500; `+31` opponent score / 500
+  - `+32..35` opponent's last action, one-hot: none, placement, exchange, pass
+  - `+36` tiles in the opponent's last placement or exchange / 7
 
-**Shared buffers:** `obs_buf_`, `action_buf_`, `reward_buf_`, `done_buf_`, `move_coords_`, `move_letters_`, `move_is_blank_`, `move_scores_`, `num_moves_buf_`. The pass move is always the last entry in the valid-moves list (sentinel coords `(-1, -1, -1, -1)`, score 0). When a position has more than 4,095 legal moves, only the 4,095 highest-scoring moves are kept, so buffer slot `i` and `step(i)` always name the same move.
+**Shared buffers:** `obs_buf_`, `action_buf_`, `reward_buf_`, `done_buf_`, `move_coords_`, `move_letters_`, `move_is_blank_`, `move_scores_`, `num_moves_buf_`. The move list holds the placements, then the exchanges (coords `(-2, -2, -2, -2)`, letters = the tiles given back, 26 with `is_blank=1` for a blank, score 0), then the pass, always last (coords `(-1, -1, -1, -1)`, score 0). When a position has more legal moves than fit, only the highest-scoring placements are kept, so buffer slot `i` and `step(i)` always name the same move.
 
 ---
 

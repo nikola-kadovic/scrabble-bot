@@ -53,6 +53,8 @@ void ScrabbleEnv::reset() {
   scores_ = {0, 0};
   done_ = false;
   consecutive_passes_ = 0;
+  last_action_ = {LastAction::NONE, LastAction::NONE};
+  last_action_tiles_ = {0, 0};
   moves_dirty_ = true;
   cached_moves_.clear();
 }
@@ -63,13 +65,19 @@ void ScrabbleEnv::ensure_moves_valid() const {
     cached_moves_.clear();
   } else {
     cached_moves_ = board_.get_all_valid_moves(racks_[current_player_]);
+    std::vector<Move> exchanges;
+    add_exchange_moves(exchanges);
     // Keep the move list the same size as the buffer, so that buffer slot i and
-    // step(i) always name the same move. Keep the highest-scoring moves.
-    if (static_cast<int>(cached_moves_.size()) > MAX_REGULAR_MOVES) {
+    // step(i) always name the same move. All exchanges are kept (at most 127);
+    // placements are cut to the highest-scoring ones.
+    const int max_placements = MAX_REGULAR_MOVES - static_cast<int>(exchanges.size());
+    if (static_cast<int>(cached_moves_.size()) > max_placements) {
       std::stable_sort(cached_moves_.begin(), cached_moves_.end(),
                        [](const Move& a, const Move& b) { return a.score > b.score; });
-      cached_moves_.erase(cached_moves_.begin() + MAX_REGULAR_MOVES, cached_moves_.end());
+      cached_moves_.erase(cached_moves_.begin() + max_placements, cached_moves_.end());
     }
+    cached_moves_.insert(cached_moves_.end(), std::make_move_iterator(exchanges.begin()),
+                         std::make_move_iterator(exchanges.end()));
   }
   moves_dirty_ = false;
 }
@@ -107,6 +115,58 @@ void ScrabbleEnv::fill_observation(float* buf) const noexcept {
       blank_plane[r * BOARD_COLS + c] = board_.blank_tiles[r][c] ? 1.0f : 0.0f;
     }
   }
+  // ── Public information: 37 floats at offset 6331 ─────────────────────────
+  const int me = current_player_;
+  const int opp = 1 - me;
+  float* pub = buf + OBS_PUBLIC_OFFSET;
+  std::fill(pub, pub + OBS_PUBLIC_DIM, 0.0f);
+  const auto unseen = unseen_counts(me);
+  for (int i = 0; i < 27; i++) pub[i] = static_cast<float>(unseen[i]) / 12.0f;
+  pub[27] = static_cast<float>(bag_end_) / 86.0f;
+  pub[28] = static_cast<float>(racks_[opp].size()) / 7.0f;
+  pub[29] = bag_end_ >= MIN_BAG_FOR_EXCHANGE ? 1.0f : 0.0f;
+  pub[30] = static_cast<float>(scores_[me]) / 500.0f;
+  pub[31] = static_cast<float>(scores_[opp]) / 500.0f;
+  pub[32 + static_cast<int>(last_action_[opp])] = 1.0f;
+  pub[36] = static_cast<float>(last_action_tiles_[opp]) / 7.0f;
+}
+
+std::array<int, 27> ScrabbleEnv::unseen_counts(int player) const {
+  // Public count: the full tile set, minus tiles on the board (a blank on the
+  // board counts as a blank), minus the player's own rack.
+  std::array<int, 27> counts{};
+  for (auto [letter, count] : BAG_DIST) counts[static_cast<uint8_t>(letter)] = count;
+  for (int r = 0; r < BOARD_ROWS; r++) {
+    for (int c = 0; c < BOARD_COLS; c++) {
+      if (board_.board[r][c] == Letter::BLANK) continue;
+      const Letter tile = board_.blank_tiles[r][c] ? Letter::BLANK : board_.board[r][c];
+      counts[static_cast<uint8_t>(tile)]--;
+    }
+  }
+  for (Letter l : racks_[player]) counts[static_cast<uint8_t>(l)]--;
+  return counts;
+}
+
+void ScrabbleEnv::add_exchange_moves(std::vector<Move>& moves) const {
+  if (bag_end_ < MIN_BAG_FOR_EXCHANGE) return;
+  // Distinct letters on the rack and how many of each.
+  std::array<int, 27> have{};
+  for (Letter l : racks_[current_player_]) have[static_cast<uint8_t>(l)]++;
+  std::vector<std::pair<Letter, int>> kinds;
+  for (int i = 0; i < 27; i++) {
+    if (have[i] > 0) kinds.emplace_back(static_cast<Letter>(i), have[i]);
+  }
+  // Every distinct non-empty sub-multiset of the rack, as a mixed-radix counter.
+  std::vector<int> take(kinds.size(), 0);
+  while (true) {
+    size_t k = 0;
+    while (k < kinds.size() && take[k] == kinds[k].second) take[k++] = 0;
+    if (k == kinds.size()) break;  // wrapped around: all subsets done
+    take[k]++;
+    std::vector<Letter> tiles;
+    for (size_t j = 0; j < kinds.size(); j++) tiles.insert(tiles.end(), take[j], kinds[j].first);
+    moves.push_back(Move::exchange(std::move(tiles)));
+  }
 }
 
 int ScrabbleEnv::get_valid_moves(int8_t* coords, uint8_t* letters, uint8_t* is_blank,
@@ -124,6 +184,17 @@ int ScrabbleEnv::get_valid_moves(int8_t* coords, uint8_t* letters, uint8_t* is_b
 
   for (int j = 0; j < num_regular; j++) {
     const Move& move = cached_moves_[j];
+
+    if (move.is_exchange()) {
+      for (int k = 0; k < 4; k++) coords[j * 4 + k] = Move::EXCHANGE_ROW;
+      scores[j] = 0;
+      const int n_tiles = static_cast<int>(move.letters.size());
+      for (int k = 0; k < 7; k++) {
+        letters[j * 7 + k] = k < n_tiles ? static_cast<uint8_t>(move.letters[k]) : 26u;
+        is_blank[j * 7 + k] = (k < n_tiles && move.is_blank[k]) ? 1u : 0u;
+      }
+      continue;
+    }
 
     // Coordinates
     coords[j * 4 + 0] = static_cast<int8_t>(move.start.row);
@@ -176,8 +247,7 @@ std::vector<Move> ScrabbleEnv::get_all_valid_moves_py() const {
   ensure_moves_valid();
   std::vector<Move> result = cached_moves_;
   // Pass sentinel: start=end=(-1,-1), empty letters, score=0
-  result.emplace_back(Point{-1, -1}, Point{-1, -1}, std::vector<Letter>{},
-                      std::vector<bool>{}, 0);
+  result.push_back(Move::pass());
   return result;
 }
 
@@ -187,8 +257,14 @@ ScrabbleEnv::StepResult ScrabbleEnv::step(int action_idx) {
   }
   ensure_moves_valid();
   if (action_idx >= static_cast<int>(cached_moves_.size())) return step_pass();
-  // step_move() does not change cached_moves_ until it marks it dirty at the end.
-  return step_move(cached_moves_[action_idx]);
+  const Move move = cached_moves_[action_idx];  // a copy: play() changes the cache
+  return play(move);
+}
+
+ScrabbleEnv::StepResult ScrabbleEnv::play(const Move& move) {
+  if (move.is_pass()) return step_pass();
+  if (move.is_exchange()) return step_exchange(move.letters);
+  return step_move(move);
 }
 
 int ScrabbleEnv::rack_value(int player) const {
@@ -198,9 +274,42 @@ int ScrabbleEnv::rack_value(int player) const {
 }
 
 ScrabbleEnv::StepResult ScrabbleEnv::step_pass() {
+  last_action_[current_player_] = LastAction::PASS;
+  last_action_tiles_[current_player_] = 0;
+  return scoreless_turn();
+}
+
+ScrabbleEnv::StepResult ScrabbleEnv::step_exchange(const std::vector<Letter>& tiles) {
+  if (bag_end_ < MIN_BAG_FOR_EXCHANGE) {
+    throw std::logic_error("step_exchange: the bag must hold at least 7 tiles");
+  }
+  if (tiles.empty() || tiles.size() > RACK_SIZE) {
+    throw std::invalid_argument("step_exchange: give back 1 to 7 tiles");
+  }
+  auto& rack = racks_[current_player_];
+  std::vector<Letter> remaining = rack;
+  for (Letter t : tiles) {
+    auto it = std::find(remaining.begin(), remaining.end(), t);
+    if (it == remaining.end()) {
+      throw std::invalid_argument("step_exchange: a tile is not on the rack");
+    }
+    remaining.erase(it);
+  }
+  rack = std::move(remaining);
+  // Draw first, then put the given-back tiles into the bag and shuffle it.
+  draw_tiles(current_player_, static_cast<int>(tiles.size()));
+  for (Letter t : tiles) bag_[bag_end_++] = t;
+  std::shuffle(bag_.begin(), bag_.begin() + bag_end_, rng_);
+
+  last_action_[current_player_] = LastAction::EXCHANGE;
+  last_action_tiles_[current_player_] = static_cast<int>(tiles.size());
+  return scoreless_turn();
+}
+
+ScrabbleEnv::StepResult ScrabbleEnv::scoreless_turn() {
   consecutive_passes_++;
   int score_change = 0;
-  if (consecutive_passes_ >= 6) {
+  if (consecutive_passes_ >= MAX_SCORELESS_TURNS) {
     done_ = true;
     // Game ends after six scoreless turns: each player loses their own rack value.
     const std::array<int, 2> penalty = {rack_value(0), rack_value(1)};
@@ -216,6 +325,7 @@ ScrabbleEnv::StepResult ScrabbleEnv::step_pass() {
 
 ScrabbleEnv::StepResult ScrabbleEnv::step_move(const Move& move) {
   consecutive_passes_ = 0;
+  last_action_[current_player_] = LastAction::PLACEMENT;
 
   // Determine which positions are new tiles BEFORE placing
   bool vertical = (move.start.col == move.end.col && move.start.row != move.end.row);
@@ -233,6 +343,8 @@ ScrabbleEnv::StepResult ScrabbleEnv::step_move(const Move& move) {
       tiles_to_remove.push_back(move.is_blank[k] ? Letter::BLANK : move.letters[k]);
     }
   }
+
+  last_action_tiles_[current_player_] = static_cast<int>(tiles_to_remove.size());
 
   // Place the move and update score
   int score_gained = board_.place_word(move);
@@ -279,6 +391,7 @@ void ScrabbleEnv::determinize(int perspective, std::mt19937& rng) {
   racks_[opp].assign(pool.begin(), pool.begin() + n_opp);
   std::copy(pool.begin() + n_opp, pool.end(), bag_.begin());  // bag_end_ is unchanged
 
+  rng_.seed(rng());  // later exchanges in this sample shuffle with sampled randomness
   if (current_player_ == opp) moves_dirty_ = true;
 }
 
@@ -286,6 +399,7 @@ void ScrabbleEnv::set_bag(const std::vector<Letter>& tiles) {
   if (tiles.size() > bag_.size()) throw std::invalid_argument("set_bag: more than 100 tiles");
   std::copy(tiles.begin(), tiles.end(), bag_.begin());
   bag_end_ = static_cast<int>(tiles.size());
+  moves_dirty_ = true;  // exchanges depend on the bag size
 }
 
 }  // namespace scrabble

@@ -12,7 +12,17 @@ static_assert(sizeof(Action) == 16, "Action must stay 16 bytes");
 // ── Action ───────────────────────────────────────────────────────────────────
 
 Action action_from_move(const Board& board, const Move& move) {
-  if (move.start.row < 0) return Action::pass();
+  if (move.is_pass()) return Action::pass();
+  if (move.is_exchange()) {
+    Action a;
+    a.is_pass = 0;
+    a.is_exchange = 1;
+    if (move.letters.empty() || move.letters.size() > 7) {
+      throw std::invalid_argument("action_from_move: an exchange gives back 1 to 7 tiles");
+    }
+    for (Letter t : move.letters) a.tiles[a.num_new++] = t;  // BLANK stays BLANK
+    return a;
+  }
   Action a;
   a.is_pass = 0;
   a.row = static_cast<int8_t>(move.start.row);
@@ -33,7 +43,11 @@ Action action_from_move(const Board& board, const Move& move) {
 }
 
 Move move_from_action(const Board& board, const Action& action) {
-  if (action.is_pass) return Move{Point{-1, -1}, Point{-1, -1}, {}, {}, 0};
+  if (action.is_pass) return Move::pass();
+  if (action.is_exchange) {
+    return Move::exchange(
+        std::vector<Letter>(action.tiles.begin(), action.tiles.begin() + action.num_new));
+  }
   const int dr = action.vertical ? 1 : 0;
   const int dc = action.vertical ? 0 : 1;
   std::vector<Letter> letters;
@@ -156,12 +170,7 @@ bool MCTSTree::select_leaf() {
 
     movers_.push_back(static_cast<int8_t>(state.current_player()));
     path_.push_back(best);
-    const Action& act = nodes_[best].action;
-    if (act.is_pass) {
-      state.step_pass();
-    } else {
-      state.step_move(move_from_action(state.board(), act));
-    }
+    state.play(move_from_action(state.board(), nodes_[best].action));
     node = best;
   }
 }

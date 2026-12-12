@@ -17,6 +17,9 @@ BOARD_COLS: int
 LETTER_SCORES: dict[Letter, int]
 OBS_DIM: int
 OBS_BLANK_OFFSET: int  # start of the 15×15 blank-tile plane in an observation
+OBS_PUBLIC_OFFSET: int  # start of the public-information block (unseen tiles, bag, ...)
+OBS_PUBLIC_DIM: int
+MIN_BAG_FOR_EXCHANGE: int  # an exchange needs at least this many tiles in the bag
 MAX_MOVES_PER_ENV: int
 
 # ── Letter ────────────────────────────────────────────────────────────────────
@@ -107,11 +110,23 @@ class Point:
 # ── Move ──────────────────────────────────────────────────────────────────────
 
 class Move:
+    # Placement: start/end on the board. Exchange: start = end = (-2, -2), letters =
+    # the tiles given back (BLANK for a blank). Pass: start = end = (-1, -1).
     start: Point  # (row, col) of word start
     end: Point  # (row, col) of word end
-    letters: list[Letter]  # actual letter at each position (A-Z, never BLANK)
+    letters: list[Letter]  # placement: letter at each position (A-Z, never BLANK)
     is_blank: list[bool]  # true if that position was played from a blank tile
     score: int
+    @property
+    def is_pass(self) -> bool: ...
+    @property
+    def is_exchange(self) -> bool: ...
+    @property
+    def is_placement(self) -> bool: ...
+    @staticmethod
+    def pass_move() -> Move: ...
+    @staticmethod
+    def exchange(tiles: list[Letter]) -> Move: ...
     def __init__(
         self,
         start: Point,
@@ -211,12 +226,24 @@ class StepResult:
     done: bool
     def __repr__(self) -> str: ...
 
+class LastAction:
+    NONE: LastAction
+    PLACEMENT: LastAction
+    EXCHANGE: LastAction
+    PASS: LastAction
+
 class ScrabbleEnv:
     def __init__(self, dict: Gaddag, seed: int = 0) -> None: ...
     @overload
     def __init__(self, other: ScrabbleEnv) -> None: ...  # copy constructor
     def reset(self) -> None: ...
     def step(self, action_idx: int) -> StepResult: ...
+    def play(self, move: Move) -> StepResult: ...
+    def step_exchange(self, tiles: list[Letter]) -> StepResult: ...
+    def last_action(self, player: int) -> LastAction: ...
+    def last_action_tiles(self, player: int) -> int: ...
+    def unseen_counts(self, player: int) -> list[int]: ...  # 27 entries, index 26 = blank
+    def observation(self) -> np.ndarray: ...  # [OBS_DIM] float32
     def get_valid_moves(self) -> list[Move]: ...
     @property
     def done(self) -> bool: ...
