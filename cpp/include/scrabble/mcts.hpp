@@ -19,6 +19,10 @@ namespace scrabble {
 struct MCTSConfig {
   float c_puct = 1.5f;
   int max_children = 64;  // K: most children legal in one sample
+  // B: the search explores only the first B regular moves of the sorted move list
+  // (static value = score + leave, best first), plus the pass. The network still
+  // scores every move; the priors are its softmax over these candidates. 0: no bound.
+  int explore_bound = 64;
   float dirichlet_alpha = 0.03f;
   float dirichlet_epsilon = 0.25f;  // 0 turns root noise off
   float value_scale = 200.0f;       // terminal value = tanh(score difference / value_scale)
@@ -104,6 +108,9 @@ class MCTSTree {
   LeafMode pending_mode_ = LeafMode::EXPAND;
   int pending_available_ = 0;  // children legal in this sample (WIDEN)
 
+  // Number of candidates (pass included) in a sample whose move list has n_regular
+  // regular moves.
+  int candidate_count(int n_regular) const;
   float terminal_value(const ScrabbleEnv& state) const;
   void backup(float value, int leaf_player);
   void add_child(int32_t parent, const Action& action, float prior, int32_t move_index);

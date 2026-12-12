@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <numeric>
 #include <stdexcept>
 #include <string>
+
+#include "scrabble/leave.hpp"
 
 namespace scrabble {
 
@@ -61,6 +64,7 @@ void ScrabbleEnv::reset() {
 
 void ScrabbleEnv::ensure_moves_valid() const {
   if (!moves_dirty_) return;
+  cached_static_.clear();
   if (done_) {
     cached_moves_.clear();
   } else {
@@ -78,8 +82,43 @@ void ScrabbleEnv::ensure_moves_valid() const {
     }
     cached_moves_.insert(cached_moves_.end(), std::make_move_iterator(exchanges.begin()),
                          std::make_move_iterator(exchanges.end()));
+
+    // Sort order: static value (score + leave), best first. Ties keep the
+    // generator's order, so the order is deterministic.
+    const int n = static_cast<int>(cached_moves_.size());
+    const TileCounts unseen = unseen_counts(current_player_);
+    std::vector<float> value(n);
+    for (int i = 0; i < n; i++) value[i] = static_value(cached_moves_[i], unseen);
+    std::vector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return value[a] > value[b]; });
+    std::vector<Move> sorted;
+    sorted.reserve(n);
+    cached_static_.reserve(n);
+    for (int i : order) {
+      sorted.push_back(std::move(cached_moves_[i]));
+      cached_static_.push_back(value[i]);
+    }
+    cached_moves_ = std::move(sorted);
   }
   moves_dirty_ = false;
+}
+
+float ScrabbleEnv::static_value(const Move& move, const std::array<int, 27>& unseen) const {
+  TileCounts leave = count_tiles(racks_[current_player_]);
+  if (move.is_exchange()) {
+    for (Letter t : move.letters) leave[static_cast<uint8_t>(t)]--;
+  } else if (move.is_placement()) {
+    const bool vertical = move.start.col == move.end.col && move.start.row != move.end.row;
+    for (int k = 0; k < static_cast<int>(move.letters.size()); k++) {
+      const int r = move.start.row + (vertical ? k : 0);
+      const int c = move.start.col + (vertical ? 0 : k);
+      if (board_.board[r][c] != Letter::BLANK) continue;  // a tile already on the board
+      leave[move.is_blank[k] ? 26 : static_cast<uint8_t>(move.letters[k])]--;
+    }
+  }
+  // Tiles drawn after the move are unknown; the leave is what stays on the rack.
+  return static_cast<float>(move.score) + leave_value(leave, bag_end_, unseen);
 }
 
 void ScrabbleEnv::fill_observation(float* buf) const noexcept {

@@ -414,18 +414,27 @@ TEST_CASE("Regression: pass slot passes when there are more than 4095 moves", "[
   CHECK(static_cast<int>(py_moves.size()) == count);
   CHECK(py_moves.back().start.row == -1);
 
-  // Placements come first, then the 5 exchanges of {?, ?, A}, then the pass.
-  constexpr int EXCHANGES = 5;  // {?}, {??}, {A}, {?A}, {??A}
-  const int placements = pass - EXCHANGES;
-  for (int i = 0; i < placements; i++) CHECK(coords[i * 4] >= 0);
-  for (int i = placements; i < pass; i++) CHECK(coords[i * 4] == Move::EXCHANGE_ROW);
+  // The 5 exchanges of {?, ?, A} are all kept: {?}, {??}, {A}, {?A}, {??A}.
+  std::vector<int> placement_scores;
+  int exchanges = 0;
+  for (int i = 0; i < pass; i++) {
+    if (coords[i * 4] == Move::EXCHANGE_ROW) {
+      exchanges++;
+    } else {
+      CHECK(coords[i * 4] >= 0);
+      placement_scores.push_back(scores[i]);
+    }
+  }
+  CHECK(exchanges == 5);
+  const int placements = static_cast<int>(placement_scores.size());
+  CHECK(placements == pass - 5);
 
   // The kept placements are the highest-scoring ones.
   auto all = Board(g).get_all_valid_moves(env.rack(0));
   std::vector<int> all_scores;
   for (const auto& m : all) all_scores.push_back(m.score);
   std::sort(all_scores.rbegin(), all_scores.rend());
-  for (int i = 0; i < placements; i++) CHECK(scores[i] >= all_scores[placements - 1]);
+  for (int sc : placement_scores) CHECK(sc >= all_scores[placements - 1]);
 
   env.step(pass);
   CHECK(env.consecutive_passes() == 1);

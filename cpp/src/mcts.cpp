@@ -89,6 +89,13 @@ bool rack_can_play(const std::vector<Letter>& rack, const Action& action) {
 
 MCTSTree::MCTSTree(MCTSConfig config, uint32_t seed) : config_(config), rng_(seed) {
   if (config_.max_children < 1) throw std::invalid_argument("max_children must be >= 1");
+  if (config_.explore_bound < 0) throw std::invalid_argument("explore_bound must be >= 0");
+}
+
+int MCTSTree::candidate_count(int n_regular) const {
+  const int bounded =
+      config_.explore_bound > 0 ? std::min(n_regular, config_.explore_bound) : n_regular;
+  return bounded + 1;  // + pass
 }
 
 void MCTSTree::set_root(const ScrabbleEnv& env) {
@@ -143,7 +150,8 @@ bool MCTSTree::select_leaf() {
 
     // Widen when this sample has legal moves that are not children yet.
     if (!nodes_[node].complete && avail.size() < k_max) {
-      const size_t legal = state.valid_moves().size() + 1;  // + pass
+      const auto legal =
+          static_cast<size_t>(candidate_count(static_cast<int>(state.valid_moves().size())));
       if (avail.size() < std::min(k_max, legal)) {
         pending_mode_ = LeafMode::WIDEN;
         pending_available_ = static_cast<int>(avail.size());
@@ -195,18 +203,24 @@ void MCTSTree::expand_and_backup(const float* logits, int n_moves, float value) 
                                 " logits, got " + std::to_string(n_moves));
   }
 
-  // Priors: softmax over the legal moves of this sample.
-  std::vector<float> probs(logits, logits + n);
-  const float mx = *std::max_element(probs.begin(), probs.end());
-  float sum = 0.0f;
-  for (float& p : probs) {
-    p = std::exp(p - mx);
-    sum += p;
-  }
-  for (float& p : probs) p /= sum;
+  // Candidates: the first B regular moves of the sorted list, and the pass (n - 1).
+  const int n_cand = candidate_count(n - 1);
+  std::vector<int> cand(n_cand);
+  std::iota(cand.begin(), cand.end() - 1, 0);
+  cand.back() = n - 1;
 
-  std::vector<int> order(n);
-  std::iota(order.begin(), order.end(), 0);
+  // Priors: softmax of the logits over the candidates of this sample.
+  std::vector<float> probs(n, 0.0f);
+  float mx = -1e30f;
+  for (int j : cand) mx = std::max(mx, logits[j]);
+  float sum = 0.0f;
+  for (int j : cand) {
+    probs[j] = std::exp(logits[j] - mx);
+    sum += probs[j];
+  }
+  for (int j : cand) probs[j] /= sum;
+
+  std::vector<int> order = cand;  // candidates, best prior first
   std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return probs[a] > probs[b]; });
 
   const int32_t leaf = path_.back();
@@ -216,7 +230,7 @@ void MCTSTree::expand_and_backup(const float* logits, int n_moves, float value) 
   };
 
   if (pending_mode_ == LeafMode::EXPAND) {
-    const int take = std::min(n, config_.max_children);
+    const int take = std::min(n_cand, config_.max_children);
     const bool is_root = (leaf == 0);
     std::vector<float> priors(take);
     for (int i = 0; i < take; i++) priors[i] = probs[order[i]];
@@ -244,8 +258,8 @@ void MCTSTree::expand_and_backup(const float* logits, int n_moves, float value) 
     for (int32_t c = nodes_[leaf].first_child; c != -1; c = nodes_[c].next_sibling) {
       existing.push_back(nodes_[c].action);
     }
-    int need = std::min(config_.max_children, n) - pending_available_;
-    for (int i = 0; i < n && need > 0; i++) {
+    int need = std::min(config_.max_children, n_cand) - pending_available_;
+    for (int i = 0; i < n_cand && need > 0; i++) {
       const Action a = action_at(order[i]);
       if (std::find(existing.begin(), existing.end(), a) != existing.end()) continue;
       add_child(leaf, a, probs[order[i]], order[i]);

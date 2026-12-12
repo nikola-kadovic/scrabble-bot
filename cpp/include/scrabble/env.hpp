@@ -63,11 +63,13 @@ class ScrabbleEnv {
   //     +36     tiles in the opponent's last placement or exchange / 7
   void fill_observation(float* buf) const noexcept;
 
-  // Write move data into pre-allocated caller-owned arrays, in this order:
+  // Write move data into pre-allocated caller-owned arrays. The entries are:
   //  - placements: the highest-scoring ones, so that all entries fit in MAX_MOVES_PER_ENV;
   //  - exchanges (when the bag holds >= 7 tiles): one per distinct set of rack tiles;
   //    coords=(-2,-2,-2,-2), letters = the tiles given back (26 with is_blank=1 for a
   //    blank), score 0;
+  // placements and exchanges together sorted by static value (score + leave, see
+  // leave.hpp), best first; then
   //  - the pass move, always last: coords=(-1,-1,-1,-1), letters=26-filled, score=0.
   // Returns number of entries written (including pass). Index i < count - 1 in the
   // buffer is the same move as step(i), and step(count - 1) passes.
@@ -103,7 +105,14 @@ class ScrabbleEnv {
   }
 
   // Free the move cache (for example before the state is copied many times).
+  // Static value (score + leave) of each entry of valid_moves(); the list is sorted
+  // by it, best first.
+  const std::vector<float>& static_values() const {
+    ensure_moves_valid();
+    return cached_static_;
+  }
   void drop_move_cache() {
+    cached_static_.clear();
     cached_moves_.clear();
     cached_moves_.shrink_to_fit();
     moves_dirty_ = true;
@@ -155,11 +164,14 @@ class ScrabbleEnv {
   std::array<int, 2> last_action_tiles_{0, 0};
 
   mutable std::vector<Move> cached_moves_;
+  mutable std::vector<float> cached_static_;
   mutable bool moves_dirty_{true};
 
   int rack_value(int player) const;  // sum of tile values; a blank is 0
   StepResult scoreless_turn();       // after a pass or an exchange
   void add_exchange_moves(std::vector<Move>& moves) const;
+  // score + leave value; `unseen` = unseen_counts(current player)
+  float static_value(const Move& move, const std::array<int, 27>& unseen) const;
   void init_bag();
   void draw_tiles(int player, int count);
   void ensure_moves_valid() const;

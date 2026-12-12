@@ -5,6 +5,7 @@
 #include "scrabble/board.hpp"
 #include "scrabble/env.hpp"
 #include "scrabble/gaddag.hpp"
+#include "scrabble/leave.hpp"
 #include "scrabble/letter.hpp"
 #include "scrabble/mcts.hpp"
 #include "scrabble/move.hpp"
@@ -396,6 +397,13 @@ PYBIND11_MODULE(_cpp_ext, m) {
   m.attr("OBS_PUBLIC_OFFSET") = OBS_PUBLIC_OFFSET;
   m.attr("OBS_PUBLIC_DIM") = OBS_PUBLIC_DIM;
   m.attr("MIN_BAG_FOR_EXCHANGE") = MIN_BAG_FOR_EXCHANGE;
+  m.def(
+      "leave_value",
+      [](const std::vector<Letter>& leave, int bag_size, const std::vector<Letter>& unseen) {
+        return leave_value(count_tiles(leave), bag_size, count_tiles(unseen));
+      },
+      py::arg("leave"), py::arg("bag_size"), py::arg("unseen") = std::vector<Letter>{},
+      "Approximate value in points of the tiles kept on the rack (see leave.hpp).");
 
   py::enum_<LastAction>(m, "LastAction")
       .value("NONE", LastAction::NONE)
@@ -422,6 +430,9 @@ PYBIND11_MODULE(_cpp_ext, m) {
       .def("step_exchange", &ScrabbleEnv::step_exchange, py::arg("tiles"))
       .def("last_action", &ScrabbleEnv::last_action, py::arg("player"))
       .def("last_action_tiles", &ScrabbleEnv::last_action_tiles, py::arg("player"))
+      .def(
+          "static_values", [](const ScrabbleEnv& e) { return e.static_values(); },
+          "Score + leave value of each regular move, in move-list order (best first).")
       .def("unseen_counts", &ScrabbleEnv::unseen_counts, py::arg("player"),
            "Tiles that `player` cannot see (bag + opponent rack), per Letter (27 entries).")
       .def("observation",
@@ -508,16 +519,23 @@ PYBIND11_MODULE(_cpp_ext, m) {
 
   // ── MCTS ───────────────────────────────────────────────────────────────────
   py::class_<MCTSConfig>(m, "MCTSConfig")
-      .def(py::init([](float c_puct, int max_children, float dirichlet_alpha,
+      .def(py::init([](float c_puct, int max_children, int explore_bound, float dirichlet_alpha,
                        float dirichlet_epsilon, float value_scale) {
-             return MCTSConfig{c_puct, max_children, dirichlet_alpha, dirichlet_epsilon,
-                               value_scale};
+             MCTSConfig c;
+             c.c_puct = c_puct;
+             c.max_children = max_children;
+             c.explore_bound = explore_bound;
+             c.dirichlet_alpha = dirichlet_alpha;
+             c.dirichlet_epsilon = dirichlet_epsilon;
+             c.value_scale = value_scale;
+             return c;
            }),
-           py::arg("c_puct") = 1.5f, py::arg("max_children") = 64,
+           py::arg("c_puct") = 1.5f, py::arg("max_children") = 64, py::arg("explore_bound") = 64,
            py::arg("dirichlet_alpha") = 0.03f, py::arg("dirichlet_epsilon") = 0.25f,
            py::arg("value_scale") = 200.0f)
       .def_readwrite("c_puct", &MCTSConfig::c_puct)
       .def_readwrite("max_children", &MCTSConfig::max_children)
+      .def_readwrite("explore_bound", &MCTSConfig::explore_bound)
       .def_readwrite("dirichlet_alpha", &MCTSConfig::dirichlet_alpha)
       .def_readwrite("dirichlet_epsilon", &MCTSConfig::dirichlet_epsilon)
       .def_readwrite("value_scale", &MCTSConfig::value_scale);

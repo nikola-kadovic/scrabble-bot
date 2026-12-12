@@ -1,4 +1,5 @@
-"""Tile exchange and the public-information observation block, through the bindings."""
+"""Tile exchange, the public-information observation block, the move sort order and
+the search's exploration bound, through the bindings."""
 
 import numpy as np
 
@@ -10,9 +11,12 @@ from scrabble_bot._cpp_ext import (
     Gaddag,
     LastAction,
     Letter,
+    MCTSConfig,
     Move,
     ScrabbleEnv,
     VectorizedEnv,
+    VectorizedMCTS,
+    leave_value,
 )
 
 
@@ -77,3 +81,31 @@ def test_exchange_letters_round_trip_with_blank():
     assert m.is_exchange and not m.is_pass and not m.is_placement
     assert m.letters == [Letter.A, Letter.BLANK]
     assert m.is_blank == [False, True]
+
+
+# ── Sort order and exploration bound ─────────────────────────────────────────
+
+
+def test_move_list_is_sorted_by_static_value():
+    env = ScrabbleEnv(gaddag(["AT", "TA", "ATE", "EAT", "TEA", "BE", "BED", "BAD"]), 0)
+    env.set_rack(0, [Letter.A, Letter.T, Letter.E, Letter.B, Letter.D, Letter.Q, Letter.S])
+    moves = env.get_valid_moves()
+    values = env.static_values()
+    assert len(values) == len(moves) - 1  # no value for the pass
+    assert all(a >= b for a, b in zip(values, values[1:]))
+    assert leave_value([Letter.BLANK], 50) > leave_value([Letter.Q], 50)
+
+
+def test_explore_bound_limits_root_visits():
+    from scrabble_bot.mcts import run_search
+    from scrabble_bot.vec_env import TestingValuationFunction
+
+    venv = VectorizedEnv(gaddag(["AT", "TA", "ATE", "EAT", "TEA", "ETA", "ET", "TE"]), 2, 0)
+    venv.reset_all()
+    mcts = VectorizedMCTS(2, MCTSConfig(explore_bound=3), 1)
+    visits = run_search(mcts, venv, TestingValuationFunction(), num_simulations=40)
+    n = venv.num_moves
+    for i in range(2):
+        searched = np.nonzero(visits[i, : n[i]])[0]
+        # Only the first 3 moves of the sorted list and the pass get visits.
+        assert set(searched.tolist()) <= {0, 1, 2, int(n[i]) - 1}

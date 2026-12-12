@@ -9,6 +9,7 @@ add_executable(scrabble_tests
     test_mcts.cpp
     test_end_game.cpp
     test_exchange.cpp
+    test_explore_bound.cpp
 )
 
 target_link_libraries(scrabble_tests PRIVATE scrabble_core Catch2::Catch2WithMain)

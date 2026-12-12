@@ -126,7 +126,7 @@ TEST_CASE("Exchange: not offered when the bag holds fewer than 7 tiles", "[env][
   CHECK(!exchanges_of(env.get_all_valid_moves_py()).empty());
 }
 
-TEST_CASE("Exchange: buffer encoding and order", "[env][exchange]") {
+TEST_CASE("Exchange: buffer encoding", "[env][exchange]") {
   ScrabbleEnv env(small_dict(), 0);
   give_rack(env, {Letter::A, Letter::BLANK});
 
@@ -138,17 +138,20 @@ TEST_CASE("Exchange: buffer encoding and order", "[env][exchange]") {
   const auto py = env.get_all_valid_moves_py();
   REQUIRE(static_cast<int>(py.size()) == n);
 
-  // Placements, then exactly 3 exchanges ({A}, {?}, {A?}), then the pass.
-  int first_ex = -1;
-  for (int i = 0; i < n && first_ex < 0; i++)
-    if (coords[i * 4] == Move::EXCHANGE_ROW) first_ex = i;
-  REQUIRE(first_ex > 0);
-  CHECK(n - 1 - first_ex == 3);
-  for (int i = 0; i < first_ex; i++) CHECK(coords[i * 4] >= 0);
+  // Exactly 3 exchanges ({A}, {?}, {A?}) among the regular moves, then the pass.
+  std::vector<int> ex_idx;
+  for (int i = 0; i < n - 1; i++) {
+    if (coords[i * 4] == Move::EXCHANGE_ROW) {
+      ex_idx.push_back(i);
+    } else {
+      CHECK(coords[i * 4] >= 0);
+    }
+  }
+  CHECK(ex_idx.size() == 3);
   CHECK(coords[(n - 1) * 4] == Move::PASS_ROW);
 
   std::set<std::multiset<int>> sets;
-  for (int i = first_ex; i < n - 1; i++) {
+  for (int i : ex_idx) {
     for (int k = 0; k < 4; k++) CHECK(coords[i * 4 + k] == Move::EXCHANGE_ROW);
     CHECK(scores[i] == 0);
     CHECK(py[i].is_exchange());

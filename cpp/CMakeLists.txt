@@ -6,6 +6,7 @@ add_library(scrabble_core STATIC
     src/env.cpp
     src/vec_env.cpp
     src/mcts.cpp
+    src/leave.cpp
 )
 
 target_include_directories(scrabble_core PUBLIC include)

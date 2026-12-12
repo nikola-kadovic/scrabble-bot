@@ -137,7 +137,9 @@ Determinized PUCT search (ISMCTS) with small delta nodes:
 - **Widening.** When a sample has legal moves that are not children yet, the node is evaluated again and the best new moves (by prior) are added, up to `max_children` legal children per sample.
 - **Batching.** `VectorizedMCTS` holds one tree per game and gives one leaf per tree per network call, in the same buffer layout as `VectorizedEnv`.
 
-Defaults (`MCTSConfig`): `c_puct = 1.5`, `max_children = 64`, `dirichlet_alpha = 0.03`, `dirichlet_epsilon = 0.25`, `value_scale = 200`. Terminal value: `tanh((score_to_move − score_other) / 200)`.
+- **Exploration bound.** The move list is sorted by a static value, score + leave (`cpp/src/leave.cpp`: a rough table of tile values, with penalties for duplicates and a poor vowel balance; in the endgame, twice the face value of the kept tiles). The search explores only the first `explore_bound` moves of that list, plus the pass. The priors are the network's softmax over those moves. No move is removed: the network still scores every move, and `explore_bound = 0` turns the bound off.
+
+Defaults (`MCTSConfig`): `c_puct = 1.5`, `max_children = 64`, `explore_bound = 64`, `dirichlet_alpha = 0.03`, `dirichlet_epsilon = 0.25`, `value_scale = 200`. Terminal value: `tanh((score_to_move − score_other) / 200)`.
 
 `MCTSAgent.self_play()` plays games with the search (temperature 1 for the first 15 plies, then greedy) and pushes `(obs, visit distribution, z, n_moves)` into the `ReplayBuffer` when each game ends.
 

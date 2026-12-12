@@ -100,6 +100,8 @@ loop:
     if node is not expanded:               → leaf, go to EVALUATE (expand)
     avail = children of node that are legal for state.rack
     for each child in avail: child.available += 1
+    # Candidates: the first B moves of the sorted move list + the pass
+    # (sorted by score + leave, see leave.hpp). Priors = softmax over candidates.
     if len(avail) < K:                     # K = max_children
         moves = generate moves for state   # full move generation
         if moves has a move that is not a child and len(avail) < min(K, len(moves)):
@@ -171,6 +173,7 @@ The first `select_leaves()` after `set_roots()` evaluates the roots.
 |---|---|
 | `c_puct` | 1.5 |
 | `max_children` (K) | 64 |
+| `explore_bound` (B) | 64 (0 = no bound) |
 | `dirichlet_alpha` | 0.03 |
 | `dirichlet_epsilon` | 0.25 (0 turns noise off) |
 | `value_scale` | 200 |

@@ -20,6 +20,8 @@ OBS_BLANK_OFFSET: int  # start of the 15×15 blank-tile plane in an observation
 OBS_PUBLIC_OFFSET: int  # start of the public-information block (unseen tiles, bag, ...)
 OBS_PUBLIC_DIM: int
 MIN_BAG_FOR_EXCHANGE: int  # an exchange needs at least this many tiles in the bag
+
+def leave_value(leave: list[Letter], bag_size: int, unseen: list[Letter] = ...) -> float: ...
 MAX_MOVES_PER_ENV: int
 
 # ── Letter ────────────────────────────────────────────────────────────────────
@@ -242,7 +244,8 @@ class ScrabbleEnv:
     def step_exchange(self, tiles: list[Letter]) -> StepResult: ...
     def last_action(self, player: int) -> LastAction: ...
     def last_action_tiles(self, player: int) -> int: ...
-    def unseen_counts(self, player: int) -> list[int]: ...  # 27 entries, index 26 = blank
+    def unseen_counts(self, player: int) -> list[int]: ...
+    def static_values(self) -> list[float]: ...  # score + leave, move-list order  # 27 entries, index 26 = blank
     def observation(self) -> np.ndarray: ...  # [OBS_DIM] float32
     def get_valid_moves(self) -> list[Move]: ...
     @property
@@ -291,6 +294,9 @@ class VectorizedEnv:
 class MCTSConfig:
     c_puct: float
     max_children: int
+    # Search only the first `explore_bound` moves of the sorted move list (+ pass).
+    # 0 = no bound.
+    explore_bound: int
     dirichlet_alpha: float
     dirichlet_epsilon: float
     value_scale: float
@@ -298,6 +304,7 @@ class MCTSConfig:
         self,
         c_puct: float = 1.5,
         max_children: int = 64,
+        explore_bound: int = 64,
         dirichlet_alpha: float = 0.03,
         dirichlet_epsilon: float = 0.25,
         value_scale: float = 200.0,
